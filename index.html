@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 世界國旗升降模擬器</title>
+    <!-- Tailwind CSS 適用於現代化 UI 介面設計 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts 導入時尚字體 -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght=300;400;500;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome 圖標 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+        /* 玻璃擬態 (Glassmorphism) */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.65);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        /* 自訂滑桿樣式 */
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+        /* 隱藏滾動條 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(0,0,0,0.1);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.2);
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-white w-screen h-screen relative">
+
+    <!-- 3D 渲染畫布容器 -->
+    <div id="canvas-container" class="w-full h-full absolute inset-0 z-0"></div>
+
+    <!-- 頂部標題與狀態欄 -->
+    <header class="absolute top-4 left-4 right-4 z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-3 pointer-events-none">
+        <div class="glass-panel px-5 py-3 rounded-2xl flex items-center gap-3 pointer-events-auto shadow-2xl">
+            <div class="bg-blue-600 w-10 h-10 rounded-xl flex items-center justify-center animate-pulse">
+                <i class="fa-solid fa-flag text-lg text-white"></i>
+            </div>
+            <div>
+                <h1 class="text-lg font-bold tracking-wider bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-indigo-200">3D 世界國旗升降模擬器</h1>
+                <p class="text-xs text-slate-400">元首演講與雙憲兵衛哨大典版</p>
+            </div>
+        </div>
+
+        <!-- 右上角：場景時間與相機控制提示 -->
+        <div class="flex gap-2 pointer-events-auto">
+            <div class="glass-panel px-4 py-2 rounded-xl flex items-center gap-3 text-xs text-slate-300">
+                <span><i class="fa-solid fa-cloud-sun text-yellow-400 mr-1"></i> 時間：</span>
+                <button onclick="changeTimeOfDay('day')" class="time-btn px-2 py-1 rounded bg-blue-600/50 hover:bg-blue-600 text-white transition-all">白天</button>
+                <button onclick="changeTimeOfDay('sunset')" class="time-btn px-2 py-1 rounded bg-slate-800 hover:bg-amber-600 transition-all">黃昏</button>
+                <button onclick="changeTimeOfDay('night')" class="time-btn px-2 py-1 rounded bg-slate-800 hover:bg-indigo-900 transition-all">夜晚</button>
+            </div>
+            <div class="glass-panel p-2 rounded-xl flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer" title="操作說明：&#10;• 滑鼠左鍵：旋轉視角&#10;• 滑鼠右鍵：平移畫面&#10;• 滾輪：放大 / 縮小">
+                <i class="fa-solid fa-circle-info text-lg"></i>
+            </div>
+        </div>
+    </header>
+
+    <!-- 左側主要控制面板 -->
+    <main id="control-panel" class="absolute bottom-6 left-6 z-10 w-[90%] sm:w-[420px] max-h-[85vh] flex flex-col gap-4 transition-transform duration-500 ease-in-out transform pointer-events-none">
+        
+        <!-- 收折控制按鈕 -->
+        <button id="toggle-panel-btn" onclick="togglePanel()" class="absolute top-4 -right-12 bg-slate-900/90 hover:bg-slate-800 border border-l-0 border-slate-700 w-10 h-12 rounded-r-xl flex items-center justify-center text-slate-300 hover:text-white transition-all shadow-2xl pointer-events-auto" title="收起 / 展開控制面板">
+            <i class="fa-solid fa-chevron-left text-sm transition-transform"></i>
+        </button>
+
+        <!-- 內部內容滾動容器 -->
+        <div class="flex flex-col gap-4 w-full max-h-[85vh] overflow-y-auto pointer-events-auto pr-1">
+            
+            <!-- 核心控制模組 -->
+            <section class="glass-panel p-5 rounded-2xl shadow-2xl flex flex-col gap-4">
+                
+                <!-- 國家選擇器 -->
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                        <i class="fa-solid fa-earth-asia mr-1 text-blue-400"></i> 選擇國家國旗 (<span id="total-flags-count">0</span> 國已載入)
+                    </label>
+                    <div class="relative">
+                        <select id="country-select" onchange="onCountryChange(this.value)" class="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none cursor-pointer text-slate-100 font-medium">
+                            <!-- 由 JS 動態生成選項 -->
+                        </select>
+                        <div class="absolute inset-y-0 right-3 flex items-center pointer-events-none text-slate-400">
+                            <i class="fa-solid fa-chevron-down text-xs"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 升降控制按鈕區 -->
+                <div class="grid grid-cols-3 gap-2">
+                    <button onclick="startHoisting()" class="flex flex-col items-center justify-center gap-2 bg-gradient-to-b from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold py-3 px-2 rounded-xl transition-all shadow-lg active:scale-95 group">
+                        <i class="fa-solid fa-arrow-up text-lg group-hover:-translate-y-1 transition-transform"></i>
+                        <span class="text-xs">開始升旗</span>
+                    </button>
+                    <button onclick="startLowering()" class="flex flex-col items-center justify-center gap-2 bg-gradient-to-b from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-bold py-3 px-2 rounded-xl transition-all shadow-lg active:scale-95 group">
+                        <i class="fa-solid fa-arrow-down text-lg group-hover:translate-y-1 transition-transform"></i>
+                        <span class="text-xs">開始降旗</span>
+                    </button>
+                    <button onclick="resetFlag()" class="flex flex-col items-center justify-center gap-2 bg-gradient-to-b from-slate-700 to-slate-800 hover:from-slate-600 hover:to-slate-700 text-slate-200 font-bold py-3 px-2 rounded-xl transition-all shadow-lg active:scale-95">
+                        <i class="fa-solid fa-rotate-left text-lg"></i>
+                        <span class="text-xs">重設位置</span>
+                    </button>
+                </div>
+
+                <!-- 典禮配樂與音源設定 -->
+                <div class="bg-slate-900/60 rounded-xl p-4 border border-slate-800 flex flex-col gap-3">
+                    <div class="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        <i class="fa-solid fa-music mr-1 text-indigo-400"></i> 典禮配樂與音源設定
+                    </div>
+
+                    <!-- 選擇播放模式 -->
+                    <div class="flex flex-col gap-1">
+                        <span class="text-[11px] text-slate-400">選擇播放模式：</span>
+                        <div class="grid grid-cols-2 gap-2 text-xs">
+                            <label class="flex items-center gap-2 bg-slate-950/60 px-3 py-2 rounded-lg border border-slate-800 cursor-pointer hover:bg-slate-900 transition-all" title="100% 合法且免版權的公有領域原聲錄音">
+                                <input type="radio" name="audio-mode" value="cloud" checked onchange="onMusicConfigChange()" class="accent-blue-500">
+                                <span>公有原聲錄音</span>
+                            </label>
+                            <label class="flex items-center gap-2 bg-slate-950/60 px-3 py-2 rounded-lg border border-slate-800 cursor-pointer hover:bg-slate-900 transition-all" title="Web Audio API 現場合成演奏（100% 成功播放）">
+                                <input type="radio" name="audio-mode" value="synth" onchange="onMusicConfigChange()" class="accent-blue-500">
+                                <span>🎹 虛擬合成樂器</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 進度狀態顯示 -->
+                <div class="bg-slate-900/50 rounded-xl p-3 border border-slate-800">
+                    <div class="flex justify-between items-center text-xs text-slate-400 mb-1.5">
+                        <span>旗幟高度進度</span>
+                        <span id="hoist-percentage" class="font-mono text-blue-400">0%</span>
+                    </div>
+                    <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                        <div id="hoist-bar" class="bg-gradient-to-r from-blue-500 to-cyan-400 h-full w-0 transition-all duration-100"></div>
+                    </div>
+                    <!-- 狀態文字 -->
+                    <div class="flex justify-between items-center text-[10px] mt-2 text-slate-500">
+                        <span id="audio-status"><i class="fa-solid fa-volume-mute mr-1"></i>音效未播放</span>
+                        <span id="simulation-notice" class="hidden text-amber-400/80"><i class="fa-solid fa-triangle-exclamation mr-1"></i>已自動換用合成樂</span>
+                    </div>
+                </div>
+
+                <!-- 物理參數調校 -->
+                <div class="border-t border-slate-800 pt-3 flex flex-col gap-3">
+                    <div>
+                        <div class="flex justify-between items-center text-xs text-slate-400 mb-1">
+                            <span><i class="fa-solid fa-wind mr-1 text-sky-400"></i> 模擬風速 (Wind Speed)</span>
+                            <span id="wind-speed-val" class="font-mono text-sky-400">5.0</span>
+                        </div>
+                        <input type="range" id="wind-speed-slider" min="1" max="15" step="0.5" value="5" oninput="updateWindSpeed(this.value)" class="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-blue-500">
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- 即時音樂與貼圖提示資訊 -->
+            <footer class="glass-panel p-4 rounded-xl text-xs text-slate-400 leading-relaxed flex flex-col gap-1 shadow-md">
+                <div><strong class="text-slate-200">🎵 提示：</strong> 切換國家時，系統會自動在後台對接對應國歌或國旗歌。</div>
+                <div><strong class="text-slate-200">🔍 操作：</strong> 點擊並拖曳滑鼠左鍵可 360 度觀看。</div>
+            </footer>
+        </div>
+    </main>
+
+    <!-- 載入中遮罩 -->
+    <div id="loading-overlay" class="absolute inset-0 bg-slate-950/90 z-50 flex flex-col justify-center items-center gap-4 transition-opacity duration-500">
+        <div class="relative w-16 h-16">
+            <div class="absolute inset-0 border-4 border-blue-500/20 rounded-full"></div>
+            <div class="absolute inset-0 border-4 border-t-blue-500 rounded-full animate-spin"></div>
+        </div>
+        <p class="text-sm tracking-widest text-slate-300 animate-pulse">正在初始化 3D 大典場景與貼圖資料...</p>
+    </div>
+
+    <!-- 音訊播放元件 (移除 crossorigin 確保跨域原聲資源播放正常) -->
+    <audio id="anthem-audio" preload="auto"></audio>
+
+    <!-- 導入 Three.js 及 3D 核心套件 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <!-- JS 核心邏輯區塊（已完美包裹，排除程式碼溢出） -->
+    <script>
+        // ============================================================================
+        // 1. 基礎參數配置與音樂、貼圖鏈接設定
+        // ============================================================================
+        
+        const AUDIO_URLS = {
+            banner_cloud: "https://docs.google.com/uc?export=download&id=1VBv0bETtf9NRJilK15eyS3TudBe8trad", // 中華民國國旗歌 (Google Drive 直連)
+            national_cloud: "https://upload.wikimedia.org/wikipedia/commons/1/1a/National_Anthem_of_the_Republic_of_China_vocal.mp3", // 中華民國國歌
+            lower_cloud: "https://actions.google.com/sounds/v1/alarms/mechanical_clock_ring.ogg" // 降旗音效
+        };
+
+        // 完美對應 254 國與地區之國旗名冊
+        const countryFlags = [
+            { name: "台灣 (Taiwan)", code: "tw", url: "https://flagcdn.com/w640/tw.png", fallback: "https://flagcdn.com/w320/tw.png" },
+            { name: "安道爾 (Andorra)", code: "ad", url: "https://flagcdn.com/w640/ad.png", fallback: "https://flagcdn.com/w320/ad.png" },
+            { name: "阿聯酋 (United Arab Emirates)", code: "ae", url: "https://flagcdn.com/w640/ae.png", fallback: "https://flagcdn.com/w320/ae.png" },
+            { name: "阿富汗 (Afghanistan)", code: "af", url: "https://flagcdn.com/w640/af.png", fallback: "https://flagcdn.com/w320/af.png" },
+            { name: "安地卡及巴布達 (Antigua and Barbuda)", code: "ag", url: "https://flagcdn.com/w640/ag.png", fallback: "https://flagcdn.com/w320/ag.png" },
+            { name: "安圭拉 (Anguilla)", code: "ai", url: "https://flagcdn.com/w640/ai.png", fallback: "https://flagcdn.com/w320/ai.png" },
+            { name: "阿爾巴尼亞 (Albania)", code: "al", url: "https://flagcdn.com/w640/al.png", fallback: "https://flagcdn.com/w320/al.png" },
+            { name: "亞美尼亞 (Armenia)", code: "am", url: "https://flagcdn.com/w640/am.png", fallback: "https://flagcdn.com/w320/am.png" },
+            { name: "安哥拉 (Angola)", code: "ao", url: "https://flagcdn.com/w640/ao.png", fallback: "https://flagcdn.com/w320/ao.png" },
+            { name: "南極洲 (Antarctica)", code: "aq", url: "https://flagcdn.com/w640/aq.png", fallback: "https://flagcdn.com/w320/aq.png" },
+            { name: "阿根廷 (Argentina)", code: "ar", url: "https://flagcdn.com/w640/ar.png", fallback: "https://flagcdn.com/w320/ar.png" },
+            { name: "美屬薩摩亞 (American Samoa)", code: "as", url: "https://flagcdn.com/w640/as.png", fallback: "https://flagcdn.com/w320/as.png" },
+            { name: "奧地利 (Austria)", code: "at", url: "https://flagcdn.com/w640/at.png", fallback: "https://flagcdn.com/w320/at.png" },
+            { name: "澳洲 (Australia)", code: "au", url: "https://flagcdn.com/w640/au.png", fallback: "https://flagcdn.com/w320/au.png" },
+            { name: "阿魯巴 (Aruba)", code: "aw", url: "https://flagcdn.com/w640/aw.png", fallback: "https://flagcdn.com/w320/aw.png" },
+            { name: "奧蘭群島 (Åland Islands)", code: "ax", url: "https://flagcdn.com/w640/ax.png", fallback: "https://flagcdn.com/w320/ax.png" },
+            { name: "亞塞拜然 (Azerbaijan)", code: "az", url: "https://flagcdn.com/w640/az.png", fallback: "https://flagcdn.com/w320/az.png" },
+            { name: "波士尼亞與赫塞哥維納 (Bosnia and Herzegovina)", code: "ba", url: "https://flagcdn.com/w640/ba.png", fallback: "https://flagcdn.com/w320/ba.png" },
+            { name: "巴貝多 (Barbados)", code: "bb", url: "https://flagcdn.com/w640/bb.png", fallback: "https://flagcdn.com/w320/bb.png" },
+            { name: "孟加拉 (Bangladesh)", code: "bd", url: "https://flagcdn.com/w640/bd.png", fallback: "https://flagcdn.com/w320/bd.png" },
+            { name: "比利時 (Belgium)", code: "be", url: "https://flagcdn.com/w640/be.png", fallback: "https://flagcdn.com/w320/be.png" },
+            { name: "布吉納法索 (Burkina Faso)", code: "bf", url: "https://flagcdn.com/w640/bf.png", fallback: "https://flagcdn.com/w320/bf.png" },
+            { name: "保加利亞 (Bulgaria)", code: "bg", url: "https://flagcdn.com/w640/bg.png", fallback: "https://flagcdn.com/w320/bg.png" },
+            { name: "巴林 (Bahrain)", code: "bh", url: "https://flagcdn.com/w640/bh.png", fallback: "https://flagcdn.com/w320/bh.png" },
+            { name: "蒲隆地 (Burundi)", code: "bi", url: "https://flagcdn.com/w640/bi.png", fallback: "https://flagcdn.com/w320/bi.png" },
+            { name: "貝南 (Benin)", code: "bj", url: "https://flagcdn.com/w640/bj.png", fallback: "https://flagcdn.com/w320/bj.png" },
+            { name: "聖巴泰勒米 (Saint Barthélemy)", code: "bl", url: "https://flagcdn.com/w640/bl.png", fallback: "https://flagcdn.com/w320/bl.png" },
+            { name: "百慕達 (Bermuda)", code: "bm", url: "https://flagcdn.com/w640/bm.png", fallback: "https://flagcdn.com/w320/bm.png" },
+            { name: "汶萊 (Brunei)", code: "bn", url: "https://flagcdn.com/w640/bn.png", fallback: "https://flagcdn.com/w320/bn.png" },
+            { name: "玻利維亞 (Bolivia)", code: "bo", url: "https://flagcdn.com/w640/bo.png", fallback: "https://flagcdn.com/w320/bo.png" },
+            { name: "荷屬沙巴與辛特尤斯塔修斯 (Caribbean Netherlands)", code: "bq", url: "https://flagcdn.com/w640/bq.png", fallback: "https://flagcdn.com/w320/bq.png" },
+            { name: "巴西 (Brazil)", code: "br", url: "https://flagcdn.com/w640/br.png", fallback: "https://flagcdn.com/w320/br.png" },
+            { name: "巴哈馬 (Bahamas)", code: "bs", url: "https://flagcdn.com/w640/bs.png", fallback: "https://flagcdn.com/w320/bs.png" },
+            { name: "不丹 (Bhutan)", code: "bt", url: "https://flagcdn.com/w640/bt.png", fallback: "https://flagcdn.com/w320/bt.png" },
+            { name: "布威島 (Bouvet Island)", code: "bv", url: "https://flagcdn.com/w640/bv.png", fallback: "https://flagcdn.com/w320/bv.png" },
+            { name: "波札那 (Botswana)", code: "bw", url: "https://flagcdn.com/w640/bw.png", fallback: "https://flagcdn.com/w320/bw.png" },
+            { name: "白俄羅斯 (Belarus)", code: "by", url: "https://flagcdn.com/w640/by.png", fallback: "https://flagcdn.com/w320/by.png" },
+            { name: "貝里斯 (Belize)", code: "bz", url: "https://flagcdn.com/w640/bz.png", fallback: "https://flagcdn.com/w320/bz.png" },
+            { name: "加拿大 (Canada)", code: "ca", url: "https://flagcdn.com/w640/ca.png", fallback: "https://flagcdn.com/w320/ca.png" },
+            { name: "科科斯群島 (Cocos Islands)", code: "cc", url: "https://flagcdn.com/w640/cc.png", fallback: "https://flagcdn.com/w320/cc.png" },
+            { name: "剛果民主共和國 (DR Congo)", code: "cd", url: "https://flagcdn.com/w640/cd.png", fallback: "https://flagcdn.com/w320/cd.png" },
+            { name: "中非共和國 (Central African Republic)", code: "cf", url: "https://flagcdn.com/w640/cf.png", fallback: "https://flagcdn.com/w320/cf.png" },
+            { name: "剛果共和國 (Congo)", code: "cg", url: "https://flagcdn.com/w640/cg.png", fallback: "https://flagcdn.com/w320/cg.png" },
+            { name: "瑞士 (Switzerland)", code: "ch", url: "https://flagcdn.com/w640/ch.png", fallback: "https://flagcdn.com/w320/ch.png" },
+            { name: "象牙海岸 (Ivory Coast)", code: "ci", url: "https://flagcdn.com/w640/ci.png", fallback: "https://flagcdn.com/w320/ci.png" },
+            { name: "庫克群島 (Cook Islands)", code: "ck", url: "https://flagcdn.com/w640/ck.png", fallback: "https://flagcdn.com/w320/ck.png" },
+            { name: "智利 (Chile)", code: "cl", url: "https://flagcdn.com/w640/cl.png", fallback: "https://flagcdn.com/w320/cl.png" },
+            { name: "喀麥隆 (Cameroon)", code: "cm", url: "https://flagcdn.com/w640/cm.png", fallback: "https://flagcdn.com/w320/cm.png" },
+            { name: "中國 (China)", code: "cn", url: "https://flagcdn.com/w640/cn.png", fallback: "https://flagcdn.com/w320/cn.png" },
+            { name: "哥倫比亞 (Colombia)", code: "co", url: "https://flagcdn.com/w640/co.png", fallback: "https://flagcdn.com/w320/co.png" },
+            { name: "哥斯大黎加 (Costa Rica)", code: "cr", url: "https://flagcdn.com/w640/cr.png", fallback: "https://flagcdn.com/w320/cr.png" },
+            { name: "古巴 (Cuba)", code: "cu", url: "https://flagcdn.com/w640/cu.png", fallback: "https://flagcdn.com/w320/cu.png" },
+            { name: "維德角 (Cape Verde)", code: "cv", url: "https://flagcdn.com/w640/cv.png", fallback: "https://flagcdn.com/w320/cv.png" },
+            { name: "古拉索 (Curaçao)", code: "cw", url: "https://flagcdn.com/w640/cw.png", fallback: "https://flagcdn.com/w320/cw.png" },
+            { name: "聖誕島 (Christmas Island)", code: "cx", url: "https://flagcdn.com/w640/cx.png", fallback: "https://flagcdn.com/w320/cx.png" },
+            { name: "賽普勒斯 (Cyprus)", code: "cy", url: "https://flagcdn.com/w640/cy.png", fallback: "https://flagcdn.com/w320/cy.png" },
+            { name: "捷克 (Czechia)", code: "cz", url: "https://flagcdn.com/w640/cz.png", fallback: "https://flagcdn.com/w320/cz.png" },
+            { name: "德國 (Germany)", code: "de", url: "https://flagcdn.com/w640/de.png", fallback: "https://flagcdn.com/w320/de.png" },
+            { name: "吉布地 (Djibouti)", code: "dj", url: "https://flagcdn.com/w640/dj.png", fallback: "https://flagcdn.com/w320/dj.png" },
+            { name: "丹麥 (Denmark)", code: "dk", url: "https://flagcdn.com/w640/dk.png", fallback: "https://flagcdn.com/w320/dk.png" },
+            { name: "多米尼克 (Dominica)", code: "dm", url: "https://flagcdn.com/w640/dm.png", fallback: "https://flagcdn.com/w320/dm.png" },
+            { name: "多明尼加 (Dominican Republic)", code: "do", url: "https://flagcdn.com/w640/do.png", fallback: "https://flagcdn.com/w320/do.png" },
+            { name: "阿爾及利亞 (Algeria)", code: "dz", url: "https://flagcdn.com/w640/dz.png", fallback: "https://flagcdn.com/w320/dz.png" },
+            { name: "厄瓜多 (Ecuador)", code: "ec", url: "https://flagcdn.com/w640/ec.png", fallback: "https://flagcdn.com/w320/ec.png" },
+            { name: "愛沙尼亞 (Estonia)", code: "ee", url: "https://flagcdn.com/w640/ee.png", fallback: "https://flagcdn.com/w320/ee.png" },
+            { name: "埃及 (Egypt)", code: "eg", url: "https://flagcdn.com/w640/eg.png", fallback: "https://flagcdn.com/w320/eg.png" },
+            { name: "西賽哈拉 (Western Sahara)", code: "eh", url: "https://flagcdn.com/w640/eh.png", fallback: "https://flagcdn.com/w320/eh.png" },
+            { name: "厄利垂亞 (Eritrea)", code: "er", url: "https://flagcdn.com/w640/er.png", fallback: "https://flagcdn.com/w320/er.png" },
+            { name: "西班牙 (Spain)", code: "es", url: "https://flagcdn.com/w640/es.png", fallback: "https://flagcdn.com/w320/es.png" },
+            { name: "衣索比亞 (Ethiopia)", code: "et", url: "https://flagcdn.com/w640/et.png", fallback: "https://flagcdn.com/w320/et.png" },
+            { name: "歐盟 (European Union)", code: "eu", url: "https://flagcdn.com/w640/eu.png", fallback: "https://flagcdn.com/w320/eu.png" },
+            { name: "芬蘭 (Finland)", code: "fi", url: "https://flagcdn.com/w640/fi.png", fallback: "https://flagcdn.com/w320/fi.png" },
+            { name: "斐濟 (Fiji)", code: "fj", url: "https://flagcdn.com/w640/fj.png", fallback: "https://flagcdn.com/w320/fj.png" },
+            { name: "福克蘭群島 (Falkland Islands)", code: "fk", url: "https://flagcdn.com/w640/fk.png", fallback: "https://flagcdn.com/w320/fk.png" },
+            { name: "密克羅尼西亞 (Micronesia)", code: "fm", url: "https://flagcdn.com/w640/fm.png", fallback: "https://flagcdn.com/w320/fm.png" },
+            { name: "法羅群島 (Faroe Islands)", code: "fo", url: "https://flagcdn.com/w640/fo.png", fallback: "https://flagcdn.com/w320/fo.png" },
+            { name: "法國 (France)", code: "fr", url: "https://flagcdn.com/w640/fr.png", fallback: "https://flagcdn.com/w320/fr.png" },
+            { name: "加蓬 (Gabon)", code: "ga", url: "https://flagcdn.com/w640/ga.png", fallback: "https://flagcdn.com/w320/ga.png" },
+            { name: "英國 (United Kingdom)", code: "gb", url: "https://flagcdn.com/w640/gb.png", fallback: "https://flagcdn.com/w320/gb.png" },
+            { name: "英格蘭 (England)", code: "gb-eng", url: "https://flagcdn.com/w640/gb-eng.png", fallback: "https://flagcdn.com/w320/gb-eng.png" },
+            { name: "北愛爾蘭 (Northern Ireland)", code: "gb-nir", url: "https://flagcdn.com/w640/gb-nir.png", fallback: "https://flagcdn.com/w320/gb-nir.png" },
+            { name: "蘇格蘭 (Scotland)", code: "gb-sct", url: "https://flagcdn.com/w640/gb-sct.png", fallback: "https://flagcdn.com/w320/gb-sct.png" },
+            { name: "威爾斯 (Wales)", code: "gb-wls", url: "https://flagcdn.com/w640/gb-wls.png", fallback: "https://flagcdn.com/w320/gb-wls.png" },
+            { name: "格瑞那達 (Grenada)", code: "gd", url: "https://flagcdn.com/w640/gd.png", fallback: "https://flagcdn.com/w320/gd.png" },
+            { name: "喬治亞 (Georgia)", code: "ge", url: "https://flagcdn.com/w640/ge.png", fallback: "https://flagcdn.com/w320/ge.png" },
+            { name: "法屬圭亞那 (French Guiana)", code: "gf", url: "https://flagcdn.com/w640/gf.png", fallback: "https://flagcdn.com/w320/gf.png" },
+            { name: "根西島 (Guernsey)", code: "gg", url: "https://flagcdn.com/w640/gg.png", fallback: "https://flagcdn.com/w320/gg.png" },
+            { name: "迦納 (Ghana)", code: "gh", url: "https://flagcdn.com/w640/gh.png", fallback: "https://flagcdn.com/w320/gh.png" },
+            { name: "直布羅陀 (Gibraltar)", code: "gi", url: "https://flagcdn.com/w640/gi.png", fallback: "https://flagcdn.com/w320/gi.png" },
+            { name: "格陵蘭 (Greenland)", code: "gl", url: "https://flagcdn.com/w640/gl.png", fallback: "https://flagcdn.com/w320/gl.png" },
+            { name: "甘比亞 (Gambia)", code: "gm", url: "https://flagcdn.com/w640/gm.png", fallback: "https://flagcdn.com/w320/gm.png" },
+            { name: "幾內亞 (Guinea)", code: "gn", url: "https://flagcdn.com/w640/gn.png", fallback: "https://flagcdn.com/w320/gn.png" },
+            { name: "瓜德羅普 (Guadeloupe)", code: "gp", url: "https://flagcdn.com/w640/gp.png", fallback: "https://flagcdn.com/w320/gp.png" },
+            { name: "赤道幾內亞 (Equatorial Guinea)", code: "gq", url: "https://flagcdn.com/w640/gq.png", fallback: "https://flagcdn.com/w320/gq.png" },
+            { name: "希臘 (Greece)", code: "gr", url: "https://flagcdn.com/w640/gr.png", fallback: "https://flagcdn.com/w320/gr.png" },
+            { name: "南喬治亞與南桑威奇群島 (South Georgia)", code: "gs", url: "https://flagcdn.com/w640/gs.png", fallback: "https://flagcdn.com/w320/gs.png" },
+            { name: "瓜地馬拉 (Guatemala)", code: "gt", url: "https://flagcdn.com/w640/gt.png", fallback: "https://flagcdn.com/w320/gt.png" },
+            { name: "關島 (Guam)", code: "gu", url: "https://flagcdn.com/w640/gu.png", fallback: "https://flagcdn.com/w320/gu.png" },
+            { name: "幾內亞比索 (Guinea-Bissau)", code: "gw", url: "https://flagcdn.com/w640/gw.png", fallback: "https://flagcdn.com/w320/gw.png" },
+            { name: "蓋亞那 (Guyana)", code: "gy", url: "https://flagcdn.com/w640/gy.png", fallback: "https://flagcdn.com/w320/gy.png" },
+            { name: "香港 (Hong Kong)", code: "hk", url: "https://flagcdn.com/w640/hk.png", fallback: "https://flagcdn.com/w320/hk.png" },
+            { name: "赫德島與麥克唐納群島 (Heard & McDonald Islands)", code: "hm", url: "https://flagcdn.com/w640/hm.png", fallback: "https://flagcdn.com/w320/hm.png" },
+            { name: "宏都拉斯 (Honduras)", code: "hn", url: "https://flagcdn.com/w640/hn.png", fallback: "https://flagcdn.com/w320/hn.png" },
+            { name: "克羅埃西亞 (Croatia)", code: "hr", url: "https://flagcdn.com/w640/hr.png", fallback: "https://flagcdn.com/w320/hr.png" },
+            { name: "海地 (Haiti)", code: "ht", url: "https://flagcdn.com/w640/ht.png", fallback: "https://flagcdn.com/w320/ht.png" },
+            { name: "匈牙利 (Hungary)", code: "hu", url: "https://flagcdn.com/w640/hu.png", fallback: "https://flagcdn.com/w320/hu.png" },
+            { name: "印尼 (Indonesia)", code: "id", url: "https://flagcdn.com/w640/id.png", fallback: "https://flagcdn.com/w320/id.png" },
+            { name: "愛爾蘭 (Ireland)", code: "ie", url: "https://flagcdn.com/w640/ie.png", fallback: "https://flagcdn.com/w320/ie.png" },
+            { name: "以色列 (Israel)", code: "il", url: "https://flagcdn.com/w640/il.png", fallback: "https://flagcdn.com/w320/il.png" },
+            { name: "曼島 (Isle of Man)", code: "im", url: "https://flagcdn.com/w640/im.png", fallback: "https://flagcdn.com/w320/im.png" },
+            { name: "印度 (India)", code: "in", url: "https://flagcdn.com/w640/in.png", fallback: "https://flagcdn.com/w320/in.png" },
+            { name: "英屬印度洋領地 (British Indian Ocean Territory)", code: "io", url: "https://flagcdn.com/w640/io.png", fallback: "https://flagcdn.com/w320/io.png" },
+            { name: "伊拉克 (Iraq)", code: "iq", url: "https://flagcdn.com/w640/iq.png", fallback: "https://flagcdn.com/w320/iq.png" },
+            { name: "伊朗 (Iran)", code: "ir", url: "https://flagcdn.com/w640/ir.png", fallback: "https://flagcdn.com/w320/ir.png" },
+            { name: "冰島 (Iceland)", code: "is", url: "https://flagcdn.com/w640/is.png", fallback: "https://flagcdn.com/w320/is.png" },
+            { name: "義大利 (Italy)", code: "it", url: "https://flagcdn.com/w640/it.png", fallback: "https://flagcdn.com/w320/it.png" },
+            { name: "澤西島 (Jersey)", code: "je", url: "https://flagcdn.com/w640/je.png", fallback: "https://flagcdn.com/w320/je.png" },
+            { name: "牙買加 (Jamaica)", code: "jm", url: "https://flagcdn.com/w640/jm.png", fallback: "https://flagcdn.com/w320/jm.png" },
+            { name: "約旦 (Jordan)", code: "jo", url: "https://flagcdn.com/w640/jo.png", fallback: "https://flagcdn.com/w320/jo.png" },
+            { name: "日本 (Japan)", code: "jp", url: "https://flagcdn.com/w640/jp.png", fallback: "https://flagcdn.com/w320/jp.png" },
+            { name: "肯亞 (Kenya)", code: "ke", url: "https://flagcdn.com/w640/ke.png", fallback: "https://flagcdn.com/w320/ke.png" },
+            { name: "吉爾吉斯 (Kyrgyzstan)", code: "kg", url: "https://flagcdn.com/w640/kg.png", fallback: "https://flagcdn.com/w320/kg.png" },
+            { name: "柬埔寨 (Cambodia)", code: "kh", url: "https://flagcdn.com/w640/kh.png", fallback: "https://flagcdn.com/w320/kh.png" },
+            { name: "吉里巴斯 (Kiribati)", code: "ki", url: "https://flagcdn.com/w640/ki.png", fallback: "https://flagcdn.com/w320/ki.png" },
+            { name: "葛摩 (Comoros)", code: "km", url: "https://flagcdn.com/w640/km.png", fallback: "https://flagcdn.com/w320/km.png" },
+            { name: "聖克里斯多福及尼維斯 (Saint Kitts and Nevis)", code: "kn", url: "https://flagcdn.com/w640/kn.png", fallback: "https://flagcdn.com/w320/kn.png" },
+            { name: "北韓 (North Korea)", code: "kp", url: "https://flagcdn.com/w640/kp.png", fallback: "https://flagcdn.com/w320/kp.png" },
+            { name: "南韓 (South Korea)", code: "kr", url: "https://flagcdn.com/w640/kr.png", fallback: "https://flagcdn.com/w320/kr.png" },
+            { name: "科威特 (Kuwait)", code: "kw", url: "https://flagcdn.com/w640/kw.png", fallback: "https://flagcdn.com/w320/kw.png" },
+            { name: "開曼群島 (Cayman Islands)", code: "ky", url: "https://flagcdn.com/w640/ky.png", fallback: "https://flagcdn.com/w320/ky.png" },
+            { name: "哈薩克 (Kazakhstan)", code: "kz", url: "https://flagcdn.com/w640/kz.png", fallback: "https://flagcdn.com/w320/kz.png" },
+            { name: "寮國 (Laos)", code: "la", url: "https://flagcdn.com/w640/la.png", fallback: "https://flagcdn.com/w320/la.png" },
+            { name: "黎巴嫩 (Lebanon)", code: "lb", url: "https://flagcdn.com/w640/lb.png", fallback: "https://flagcdn.com/w320/lb.png" },
+            { name: "聖露西亞 (Saint Lucia)", code: "lc", url: "https://flagcdn.com/w640/lc.png", fallback: "https://flagcdn.com/w320/lc.png" },
+            { name: "列支敦斯登 (Liechtenstein)", code: "li", url: "https://flagcdn.com/w640/li.png", fallback: "https://flagcdn.com/w320/li.png" },
+            { name: "斯里蘭卡 (Sri Lanka)", code: "lk", url: "https://flagcdn.com/w640/lk.png", fallback: "https://flagcdn.com/w320/lk.png" },
+            { name: "賴比瑞亞 (Liberia)", code: "lr", url: "https://flagcdn.com/w640/lr.png", fallback: "https://flagcdn.com/w320/lr.png" },
+            { name: "賴索托 (Lesotho)", code: "ls", url: "https://flagcdn.com/w640/ls.png", fallback: "https://flagcdn.com/w320/ls.png" },
+            { name: "立陶宛 (Lithuania)", code: "lt", url: "https://flagcdn.com/w640/lt.png", fallback: "https://flagcdn.com/w320/lt.png" },
+            { name: "盧森堡 (Luxembourg)", code: "lu", url: "https://flagcdn.com/w640/lu.png", fallback: "https://flagcdn.com/w320/lu.png" },
+            { name: "拉脫維亞 (Latvia)", code: "lv", url: "https://flagcdn.com/w640/lv.png", fallback: "https://flagcdn.com/w320/lv.png" },
+            { name: "利比亞 (Libya)", code: "ly", url: "https://flagcdn.com/w640/ly.png", fallback: "https://flagcdn.com/w320/ly.png" },
+            { name: "摩洛哥 (Morocco)", code: "ma", url: "https://flagcdn.com/w640/ma.png", fallback: "https://flagcdn.com/w320/ma.png" },
+            { name: "摩納哥 (Monaco)", code: "mc", url: "https://flagcdn.com/w640/mc.png", fallback: "https://flagcdn.com/w320/mc.png" },
+            { name: "摩爾多瓦 (Moldova)", code: "md", url: "https://flagcdn.com/w640/md.png", fallback: "https://flagcdn.com/w320/md.png" },
+            { name: "蒙特內哥羅 (Montenegro)", code: "me", url: "https://flagcdn.com/w640/me.png", fallback: "https://flagcdn.com/w320/me.png" },
+            { name: "法屬聖馬丁 (Saint Martin)", code: "mf", url: "https://flagcdn.com/w640/mf.png", fallback: "https://flagcdn.com/w320/mf.png" },
+            { name: "馬達加斯加 (Madagascar)", code: "mg", url: "https://flagcdn.com/w640/mg.png", fallback: "https://flagcdn.com/w320/mg.png" },
+            { name: "馬紹爾群島 (Marshall Islands)", code: "mh", url: "https://flagcdn.com/w640/mh.png", fallback: "https://flagcdn.com/w320/mh.png" },
+            { name: "北馬其頓 (North Macedonia)", code: "mk", url: "https://flagcdn.com/w640/mk.png", fallback: "https://flagcdn.com/w320/mk.png" },
+            { name: "馬利 (Mali)", code: "ml", url: "https://flagcdn.com/w640/ml.png", fallback: "https://flagcdn.com/w320/ml.png" },
+            { name: "緬甸 (Myanmar)", code: "mm", url: "https://flagcdn.com/w640/mm.png", fallback: "https://flagcdn.com/w320/mm.png" },
+            { name: "蒙古 (Mongolia)", code: "mn", url: "https://flagcdn.com/w640/mn.png", fallback: "https://flagcdn.com/w320/mn.png" },
+            { name: "澳門 (Macau)", code: "mo", url: "https://flagcdn.com/w640/mo.png", fallback: "https://flagcdn.com/w320/mo.png" },
+            { name: "北馬里亞納群島 (Northern Mariana Islands)", code: "mp", url: "https://flagcdn.com/w640/mp.png", fallback: "https://flagcdn.com/w320/mp.png" },
+            { name: "馬丁尼克 (Martinique)", code: "mq", url: "https://flagcdn.com/w640/mq.png", fallback: "https://flagcdn.com/w320/mq.png" },
+            { name: "毛里塔尼亞 (Mauritania)", code: "mr", url: "https://flagcdn.com/w640/mr.png", fallback: "https://flagcdn.com/w320/mr.png" },
+            { name: "蒙哲臘 (Montserrat)", code: "ms", url: "https://flagcdn.com/w640/ms.png", fallback: "https://flagcdn.com/w320/ms.png" },
+            { name: "馬爾他 (Malta)", code: "mt", url: "https://flagcdn.com/w640/mt.png", fallback: "https://flagcdn.com/w320/mt.png" },
+            { name: "模里西斯 (Mauritius)", code: "mu", url: "https://flagcdn.com/w640/mu.png", fallback: "https://flagcdn.com/w320/mu.png" },
+            { name: "馬爾地夫 (Maldives)", code: "mv", url: "https://flagcdn.com/w640/mv.png", fallback: "https://flagcdn.com/w320/mv.png" },
+            { name: "馬拉威 (Malawi)", code: "mw", url: "https://flagcdn.com/w640/mw.png", fallback: "https://flagcdn.com/w320/mw.png" },
+            { name: "墨西哥 (Mexico)", code: "mx", url: "https://flagcdn.com/w640/mx.png", fallback: "https://flagcdn.com/w320/mx.png" },
+            { name: "馬來西亞 (Malaysia)", code: "my", url: "https://flagcdn.com/w640/my.png", fallback: "https://flagcdn.com/w320/my.png" },
+            { name: "莫三比克 (Mozambique)", code: "mz", url: "https://flagcdn.com/w640/mz.png", fallback: "https://flagcdn.com/w320/mz.png" },
+            { name: "納米比亞 (Namibia)", code: "na", url: "https://flagcdn.com/w640/na.png", fallback: "https://flagcdn.com/w320/na.png" },
+            { name: "新喀里多尼亞 (New Caledonia)", code: "nc", url: "https://flagcdn.com/w640/nc.png", fallback: "https://flagcdn.com/w320/nc.png" },
+            { name: "尼日 (Niger)", code: "ne", url: "https://flagcdn.com/w640/ne.png", fallback: "https://flagcdn.com/w320/ne.png" },
+            { name: "諾福克島 (Norfolk Island)", code: "nf", url: "https://flagcdn.com/w640/nf.png", fallback: "https://flagcdn.com/w320/nf.png" },
+            { name: "奈及利亞 (Nigeria)", code: "ng", url: "https://flagcdn.com/w640/ng.png", fallback: "https://flagcdn.com/w320/ng.png" },
+            { name: "尼加拉瓜 (Nicaragua)", code: "ni", url: "https://flagcdn.com/w640/ni.png", fallback: "https://flagcdn.com/w320/ni.png" },
+            { name: "荷蘭 (Netherlands)", code: "nl", url: "https://flagcdn.com/w640/nl.png", fallback: "https://flagcdn.com/w320/nl.png" },
+            { name: "挪威 (Norway)", code: "no", url: "https://flagcdn.com/w640/no.png", fallback: "https://flagcdn.com/w320/no.png" },
+            { name: "尼泊爾 (Nepal)", code: "np", url: "https://flagcdn.com/w640/np.png", fallback: "https://flagcdn.com/w320/np.png" },
+            { name: "諾魯 (Nauru)", code: "nr", url: "https://flagcdn.com/w640/nr.png", fallback: "https://flagcdn.com/w320/nr.png" },
+            { name: "紐埃 (Niue)", code: "nu", url: "https://flagcdn.com/w640/nu.png", fallback: "https://flagcdn.com/w320/nu.png" },
+            { name: "紐西蘭 (New Zealand)", code: "nz", url: "https://flagcdn.com/w640/nz.png", fallback: "https://flagcdn.com/w320/nz.png" },
+            { name: "阿曼 (Oman)", code: "om", url: "https://flagcdn.com/w640/om.png", fallback: "https://flagcdn.com/w320/om.png" },
+            { name: "巴拿馬 (Panama)", code: "pa", url: "https://flagcdn.com/w640/pa.png", fallback: "https://flagcdn.com/w320/pa.png" },
+            { name: "秘魯 (Peru)", code: "pe", url: "https://flagcdn.com/w640/pe.png", fallback: "https://flagcdn.com/w320/pe.png" },
+            { name: "法屬玻里尼西亞 (French Polynesia)", code: "pf", url: "https://flagcdn.com/w640/pf.png", fallback: "https://flagcdn.com/w320/pf.png" },
+            { name: "巴布亞紐幾內亞 (Papua New Guinea)", code: "pg", url: "https://flagcdn.com/w640/pg.png", fallback: "https://flagcdn.com/w320/pg.png" },
+            { name: "菲律賓 (Philippines)", code: "ph", url: "https://flagcdn.com/w640/ph.png", fallback: "https://flagcdn.com/w320/ph.png" },
+            { name: "巴基斯坦 (Pakistan)", code: "pk", url: "https://flagcdn.com/w640/pk.png", fallback: "https://flagcdn.com/w320/pk.png" },
+            { name: "波蘭 (Poland)", code: "pl", url: "https://flagcdn.com/w640/pl.png", fallback: "https://flagcdn.com/w320/pl.png" },
+            { name: "聖皮埃與密克隆群島 (Saint Pierre and Miquelon)", code: "pm", url: "https://flagcdn.com/w640/pm.png", fallback: "https://flagcdn.com/w320/pm.png" },
+            { name: "皮特肯群島 (Pitcairn Islands)", code: "pn", url: "https://flagcdn.com/w640/pn.png", fallback: "https://flagcdn.com/w320/pn.png" },
+            { name: "波多黎各 (Puerto Rico)", code: "pr", url: "https://flagcdn.com/w640/pr.png", fallback: "https://flagcdn.com/w320/pr.png" },
+            { name: "巴勒斯坦 (Palestine)", code: "ps", url: "https://flagcdn.com/w640/ps.png", fallback: "https://flagcdn.com/w320/ps.png" },
+            { name: "葡萄牙 (Portugal)", code: "pt", url: "https://flagcdn.com/w640/pt.png", fallback: "https://flagcdn.com/w320/pt.png" },
+            { name: "帛琉 (Palau)", code: "pw", url: "https://flagcdn.com/w640/pw.png", fallback: "https://flagcdn.com/w320/pw.png" },
+            { name: "巴拉圭 (Paraguay)", code: "py", url: "https://flagcdn.com/w640/py.png", fallback: "https://flagcdn.com/w320/py.png" },
+            { name: "卡達 (Qatar)", code: "qa", url: "https://flagcdn.com/w640/qa.png", fallback: "https://flagcdn.com/w320/qa.png" },
+            { name: "留尼旺 (Réunion)", code: "re", url: "https://flagcdn.com/w640/re.png", fallback: "https://flagcdn.com/w320/re.png" },
+            { name: "羅馬尼亞 (Romania)", code: "ro", url: "https://flagcdn.com/w640/ro.png", fallback: "https://flagcdn.com/w320/ro.png" },
+            { name: "塞爾維亞 (Serbia)", code: "rs", url: "https://flagcdn.com/w640/rs.png", fallback: "https://flagcdn.com/w320/rs.png" },
+            { name: "俄羅斯 (Russia)", code: "ru", url: "https://flagcdn.com/w640/ru.png", fallback: "https://flagcdn.com/w320/ru.png" },
+            { name: "盧安達 (Rwanda)", code: "rw", url: "https://flagcdn.com/w640/rw.png", fallback: "https://flagcdn.com/w320/rw.png" },
+            { name: "沙烏地阿拉伯 (Saudi Arabia)", code: "sa", url: "https://flagcdn.com/w640/sa.png", fallback: "https://flagcdn.com/w320/sa.png" },
+            { name: "索羅門群島 (Solomon Islands)", code: "sb", url: "https://flagcdn.com/w640/sb.png", fallback: "https://flagcdn.com/w320/sb.png" },
+            { name: "塞席爾 (Seychelles)", code: "sc", url: "https://flagcdn.com/w640/sc.png", fallback: "https://flagcdn.com/w320/sc.png" },
+            { name: "蘇丹 (Sudan)", code: "sd", url: "https://flagcdn.com/w640/sd.png", fallback: "https://flagcdn.com/w320/sd.png" },
+            { name: "瑞典 (Sweden)", code: "se", url: "https://flagcdn.com/w640/se.png", fallback: "https://flagcdn.com/w320/se.png" },
+            { name: "新加坡 (Singapore)", code: "sg", url: "https://flagcdn.com/w640/sg.png", fallback: "https://flagcdn.com/w320/sg.png" },
+            { name: "聖赫勒拿 (Saint Helena)", code: "sh", url: "https://flagcdn.com/w640/sh.png", fallback: "https://flagcdn.com/w320/sh.png" },
+            { name: "斯洛維尼亞 (Slovenia)", code: "si", url: "https://flagcdn.com/w640/si.png", fallback: "https://flagcdn.com/w320/si.png" },
+            { name: "冷岸群島 (Svalbard and Jan Mayen)", code: "sj", url: "https://flagcdn.com/w640/sj.png", fallback: "https://flagcdn.com/w320/sj.png" },
+            { name: "斯洛伐克 (Slovakia)", code: "sk", url: "https://flagcdn.com/w640/sk.png", fallback: "https://flagcdn.com/w320/sk.png" },
+            { name: "獅子山 (Sierra Leone)", code: "sl", url: "https://flagcdn.com/w640/sl.png", fallback: "https://flagcdn.com/w320/sl.png" },
+            { name: "聖馬利諾 (San Marino)", code: "sm", url: "https://flagcdn.com/w640/sm.png", fallback: "https://flagcdn.com/w320/sm.png" },
+            { name: "塞內加爾 (Senegal)", code: "sn", url: "https://flagcdn.com/w640/sn.png", fallback: "https://flagcdn.com/w320/sn.png" },
+            { name: "索馬利亞 (Somalia)", code: "so", url: "https://flagcdn.com/w640/so.png", fallback: "https://flagcdn.com/w320/so.png" },
+            { name: "蘇利南 (Suriname)", code: "sr", url: "https://flagcdn.com/w640/sr.png", fallback: "https://flagcdn.com/w320/sr.png" },
+            { name: "南蘇丹 (South Sudan)", code: "ss", url: "https://flagcdn.com/w640/ss.png", fallback: "https://flagcdn.com/w320/ss.png" },
+            { name: "聖多美普林西比 (São Tomé and Príncipe)", code: "st", url: "https://flagcdn.com/w640/st.png", fallback: "https://flagcdn.com/w320/st.png" },
+            { name: "薩爾瓦多 (El Salvador)", code: "sv", url: "https://flagcdn.com/w640/sv.png", fallback: "https://flagcdn.com/w320/sv.png" },
+            { name: "荷屬聖馬丁 (Sint Maarten)", code: "sx", url: "https://flagcdn.com/w640/sx.png", fallback: "https://flagcdn.com/w320/sx.png" },
+            { name: "敘利亞 (Syria)", code: "sy", url: "https://flagcdn.com/w640/sy.png", fallback: "https://flagcdn.com/w320/sy.png" },
+            { name: "史瓦帝尼 (Eswatini)", code: "sz", url: "https://flagcdn.com/w640/sz.png", fallback: "https://flagcdn.com/w320/sz.png" },
+            { name: "特克斯和凱科斯群島 (Turks and Caicos Islands)", code: "tc", url: "https://flagcdn.com/w640/tc.png", fallback: "https://flagcdn.com/w320/tc.png" },
+            { name: "查德 (Chad)", code: "td", url: "https://flagcdn.com/w640/td.png", fallback: "https://flagcdn.com/w320/td.png" },
+            { name: "法屬南部領地 (French Southern Territories)", code: "tf", url: "https://flagcdn.com/w640/tf.png", fallback: "https://flagcdn.com/w320/tf.png" },
+            { name: "多哥 (Togo)", code: "tg", url: "https://flagcdn.com/w640/tg.png", fallback: "https://flagcdn.com/w320/tg.png" },
+            { name: "泰國 (Thailand)", code: "th", url: "https://flagcdn.com/w640/th.png", fallback: "https://flagcdn.com/w320/th.png" },
+            { name: "塔吉克 (Tajikistan)", code: "tj", url: "https://flagcdn.com/w640/tj.png", fallback: "https://flagcdn.com/w320/tj.png" },
+            { name: "托克勞 (Tokelau)", code: "tk", url: "https://flagcdn.com/w640/tk.png", fallback: "https://flagcdn.com/w320/tk.png" },
+            { name: "東帝汶 (East Timor)", code: "tl", url: "https://flagcdn.com/w640/tl.png", fallback: "https://flagcdn.com/w320/tl.png" },
+            { name: "土庫曼 (Turkmenistan)", code: "tm", url: "https://flagcdn.com/w640/tm.png", fallback: "https://flagcdn.com/w320/tm.png" },
+            { name: "突尼西亞 (Tunisia)", code: "tn", url: "https://flagcdn.com/w640/tn.png", fallback: "https://flagcdn.com/w320/tn.png" },
+            { name: "東加 (Tonga)", code: "to", url: "https://flagcdn.com/w640/to.png", fallback: "https://flagcdn.com/w320/to.png" },
+            { name: "土耳其 (Turkey)", code: "tr", url: "https://flagcdn.com/w640/tr.png", fallback: "https://flagcdn.com/w320/tr.png" },
+            { name: "千里達及托巴哥 (Trinidad and Tobago)", code: "tt", url: "https://flagcdn.com/w640/tt.png", fallback: "https://flagcdn.com/w320/tt.png" },
+            { name: "吐瓦魯 (Tuvalu)", code: "tv", url: "https://flagcdn.com/w640/tv.png", fallback: "https://flagcdn.com/w320/tv.png" },
+            { name: "烏克蘭 (Ukraine)", code: "ua", url: "https://flagcdn.com/w640/ua.png", fallback: "https://flagcdn.com/w320/ua.png" },
+            { name: "烏干達 (Uganda)", code: "ug", url: "https://flagcdn.com/w640/ug.png", fallback: "https://flagcdn.com/w320/ug.png" },
+            { name: "聯合國 (United Nations)", code: "un", url: "https://flagcdn.com/w640/un.png", fallback: "https://flagcdn.com/w320/un.png" },
+            { name: "美國 (United States)", code: "us", url: "https://flagcdn.com/w640/us.png", fallback: "https://flagcdn.com/w320/us.png" },
+            { name: "烏拉圭 (Uruguay)", code: "uy", url: "https://flagcdn.com/w640/uy.png", fallback: "https://flagcdn.com/w320/uy.png" },
+            { name: "烏茲別克 (Uzbekistan)", code: "uz", url: "https://flagcdn.com/w640/uz.png", fallback: "https://flagcdn.com/w320/uz.png" },
+            { name: "梵蒂岡 (Vatican City)", code: "va", url: "https://flagcdn.com/w640/va.png", fallback: "https://flagcdn.com/w320/va.png" },
+            { name: "聖文森及格瑞那丁 (Saint Vincent)", code: "vc", url: "https://flagcdn.com/w640/vc.png", fallback: "https://flagcdn.com/w320/vc.png" },
+            { name: "委內瑞拉 (Venezuela)", code: "ve", url: "https://flagcdn.com/w640/ve.png", fallback: "https://flagcdn.com/w320/ve.png" },
+            { name: "英屬維京群島 (British Virgin Islands)", code: "vg", url: "https://flagcdn.com/w640/vg.png", fallback: "https://flagcdn.com/w320/vg.png" },
+            { name: "美屬維京群島 (US Virgin Islands)", code: "vi", url: "https://flagcdn.com/w640/vi.png", fallback: "https://flagcdn.com/w320/vi.png" },
+            { name: "越南 (Vietnam)", code: "vn", url: "https://flagcdn.com/w640/vn.png", fallback: "https://flagcdn.com/w320/vn.png" },
+            { name: "萬那杜 (Vanuatu)", code: "vu", url: "https://flagcdn.com/w640/vu.png", fallback: "https://flagcdn.com/w320/vu.png" },
+            { name: "瓦利斯和富圖納 (Wallis and Futuna)", code: "wf", url: "https://flagcdn.com/w640/wf.png", fallback: "https://flagcdn.com/w320/wf.png" },
+            { name: "薩摩亞 (Samoa)", code: "ws", url: "https://flagcdn.com/w640/ws.png", fallback: "https://flagcdn.com/w320/ws.png" },
+            { name: "科索沃 (Kosovo)", code: "xk", url: "https://flagcdn.com/w640/xk.png", fallback: "https://flagcdn.com/w320/xk.png" },
+            { name: "葉門 (Yemen)", code: "ye", url: "https://flagcdn.com/w640/ye.png", fallback: "https://flagcdn.com/w320/ye.png" },
+            { name: "馬約特 (Mayotte)", code: "yt", url: "https://flagcdn.com/w640/yt.png", fallback: "https://flagcdn.com/w320/yt.png" },
+            { name: "南非 (South Africa)", code: "za", url: "https://flagcdn.com/w640/za.png", fallback: "https://flagcdn.com/w320/za.png" },
+            { name: "尚比亞 (Zambia)", code: "zm", url: "https://flagcdn.com/w640/zm.png", fallback: "https://flagcdn.com/w320/zm.png" },
+            { name: "辛巴威 (Zimbabwe)", code: "zw", url: "https://flagcdn.com/w640/zw.png", fallback: "https://flagcdn.com/w320/zw.png" }
+        ];
+
+        // ============================================================================
+        // 2. 3D 場景核心變數定義
+        // ============================================================================
+        let scene, camera, renderer, controls;
+        let flagpole, flagMesh, flagMaterial;
+        let ground, buildingGroup = new THREE.Group();
+        let dirLight, hemiLight, ambientLight;
+        const clock = new THREE.Clock();
+
+        // 升降狀態變數 (回歸正中央 0, 0, 0 點)
+        const FLAG_MIN_Y = 1.0;  // 國旗在桿底的高度
+        const FLAG_MAX_Y = 13.0; // 國旗在桿頂的高度
+        let currentFlagY = FLAG_MIN_Y;
+        let targetFlagY = FLAG_MIN_Y;
+        let isHoisting = false;
+        let isLowering = false;
+
+        // 修正：實作 onCountryChange 函數，動態載入選定國家的國旗貼圖，並完美重設
+        function onCountryChange(countryName) {
+            const country = countryFlags.find(c => c.name === countryName);
+            if (!country) return;
+
+            const textureLoader = new THREE.TextureLoader();
+            textureLoader.setCrossOrigin('anonymous');
+            textureLoader.load(country.url, function(texture) {
+                texture.wrapS = THREE.ClampToEdgeWrapping;
+                texture.wrapT = THREE.ClampToEdgeWrapping;
+                texture.minFilter = THREE.LinearFilter;
+                if (flagMaterial) {
+                    flagMaterial.uniforms.uTexture.value = texture;
+                    flagMaterial.needsUpdate = true;
+                }
+            }, undefined, function(err) {
+                console.warn("國旗首選源失效，切換備份貼圖...");
+                textureLoader.load(country.fallback, function(fallbackTex) {
+                    if (flagMaterial) {
+                        flagMaterial.uniforms.uTexture.value = fallbackTex;
+                        flagMaterial.needsUpdate = true;
+                    }
+                });
+            });
+
+            // 切換國家時重設旗幟與音樂
+            resetFlag();
+        }
+
+        // 修正：實作 resetFlag 函數，停止音樂、清空計時並將國旗重設於桿底
+        function resetFlag() {
+            isHoisting = false;
+            isLowering = false;
+            currentFlagY = FLAG_MIN_Y;
+            targetFlagY = FLAG_MIN_Y;
+            backupTimerElapsed = 0;
+            
+            if (flagMesh) {
+                flagMesh.position.y = FLAG_MIN_Y;
+            }
+            
+            stopAllAudio();
+            updateUI();
+            
+            document.getElementById("audio-status").innerHTML = `<i class="fa-solid fa-volume-mute mr-1"></i>音效未播放`;
+            document.getElementById("simulation-notice").classList.add("hidden");
+        }
+
+        // 3D 角色模型動畫用變數
+        let presidentLeftArm, presidentRightArm, presidentHead;
+
+        // 音訊與備份計時器變數
+        const audioEl = document.getElementById("anthem-audio");
+        let backupTimerDuration = 15; // 當音訊受限時，預設升降旗花費 15 秒
+        let backupTimerElapsed = 0;
+
+        // 風速變數 (對應 Shader uniform)
+        let windSpeed = 5.0;
+
+        // ============================================================================
+        // 3. Web Audio 現場演奏合成樂譜 (100% 成功播放、防瀏覽器安全政策阻擋)
+        // ============================================================================
+        let audioCtx = null;
+        
+        // C Major 基礎頻率表
+        const NOTE_FREQS = {
+            "G3": 196.00, "A3": 220.00, "B3": 246.94,
+            "C4": 261.63, "D4": 293.66, "E4": 329.63, "F4": 349.23, "G4": 392.00, "A4": 440.00, "B4": 493.88,
+            "C5": 523.25, "D5": 587.33, "E5": 659.25, "F5": 698.46, "G5": 783.99, "A5": 880.00, "B5": 987.77,
+            "C6": 1046.50
+        };
+
+        // A. 中華民國國旗歌簡譜
+        const FLAG_ANTHEM_MELODY = [
+            { note: "E4", beats: 1.5 }, { note: "C4", beats: 0.5 }, { note: "D4", beats: 1 }, { note: "E4", beats: 1 },
+            { note: "G4", beats: 1.5 }, { note: "C5", beats: 0.5 }, { note: "B4", beats: 1 }, { note: "A4", beats: 1 },
+            { note: "A4", beats: 1.5 }, { note: "G4", beats: 0.5 }, { note: "G4", beats: 1 }, { note: "F4", beats: 1 },
+            { note: "D4", beats: 1 }, { note: "E4", beats: 1 }, { note: "D4", beats: 1 }, { note: "C4", beats: 2 },
+
+            { note: "E4", beats: 1.5 }, { note: "C4", beats: 0.5 }, { note: "D4", beats: 1 }, { note: "E4", beats: 1 },
+            { note: "G4", beats: 1.5 }, { note: "C5", beats: 0.5 }, { note: "B4", beats: 1 }, { note: "A4", beats: 1 },
+            { note: "A4", beats: 1.5 }, { note: "G4", beats: 0.5 }, { note: "G4", beats: 1 }, { note: "F4", beats: 1 },
+            { note: "D4", beats: 1 }, { note: "E4", beats: 1 }, { note: "D4", beats: 1 }, { note: "C4", beats: 2 },
+
+            { note: "D4", beats: 1.5 }, { note: "E4", beats: 0.5 }, { note: "F4", beats: 1 }, { note: "F4", beats: 1 },
+            { note: "A4", beats: 1.5 }, { note: "A4", beats: 0.5 }, { note: "G4", beats: 1 }, { note: "F4", beats: 1 }, { note: "E4", beats: 2 },
+            { note: "E4", beats: 1.5 }, { note: "G4", beats: 0.5 }, { note: "C5", beats: 1 }, { note: "C5", beats: 1 },
+            { note: "D5", beats: 1.5 }, { note: "C5", beats: 0.5 }, { note: "B4", beats: 1 }, { note: "A4", beats: 1 }, { note: "G4", beats: 2 },
+
+            { note: "E4", beats: 1.5 }, { note: "E4", beats: 0.5 }, { note: "D4", beats: 1 }, { note: "C4", beats: 0.5 }, { note: "B4", beats: 0.5 },
+            { note: "D4", beats: 1.5 }, { note: "C4", beats: 0.5 }, { note: "B4", beats: 0.5 }, { note: "A4", beats: 0.5 }, { note: "G4", beats: 2 },
+            { note: "C4", beats: 1.5 }, { note: "C4", beats: 0.5 }, { note: "G4", beats: 1 }, { note: "B4", beats: 1 }, { note: "A4", beats: 1 }, { note: "G4", beats: 1 }, { note: "F4", beats: 2 },
+            { note: "E4", beats: 1.5 }, { note: "F4", beats: 0.5 }, { note: "D4", beats: 1 }, { note: "C4", beats: 3 },
+
+            { note: "E4", beats: 1.5 }, { note: "E4", beats: 0.5 }, { note: "D4", beats: 1 }, { note: "C4", beats: 0.5 }, { note: "B4", beats: 0.5 },
+            { note: "D4", beats: 1.5 }, { note: "C4", beats: 0.5 }, { note: "B4", beats: 0.5 }, { note: "A4", beats: 0.5 }, { note: "G4", beats: 2 },
+            { note: "C4", beats: 1.5 }, { note: "C4", beats: 0.5 }, { note: "G4", beats: 1 }, { note: "B4", beats: 1 }, { note: "A4", beats: 1 }, { note: "G4", beats: 1 }, { note: "F4", beats: 2 },
+            { note: "E4", beats: 1.5 }, { note: "F4", beats: 0.5 }, { note: "D4", beats: 1 }, { note: "C4", beats: 4 }
+        ];
+
+        // B. 中華民國國歌簡譜
+        const ROC_NATIONAL_ANTHEM_MELODY = [
+            { note: "C4", beats: 2 }, { note: "E4", beats: 1 }, { note: "G4", beats: 1 }, { note: "G4", beats: 2 }, { note: "A4", beats: 1 }, { note: "G4", beats: 1 },
+            { note: "E4", beats: 2 }, { note: "C4", beats: 2 }, { note: "D4", beats: 2 }, { note: "E4", beats: 1 }, { note: "D4", beats: 1 }, { note: "C4", beats: 4 },
+            { note: "G4", beats: 2 }, { note: "A4", beats: 1 }, { note: "G4", beats: 1 }, { note: "E5", beats: 2 }, { note: "D5", beats: 1 }, { note: "C5", beats: 1 },
+            { note: "B4", beats: 2 }, { note: "A4", beats: 1 }, { note: "G4", beats: 1 }, { note: "A4", beats: 2 }, { note: "D5", beats: 1 }, { note: "B4", beats: 1 }, { note: "G4", beats: 4 },
+            { note: "G4", beats: 2 }, { note: "A4", beats: 1 }, { note: "B4", beats: 1 }, { note: "B4", beats: 2 }, { note: "C5", beats: 1 }, { note: "B4", beats: 1 },
+            { note: "A4", beats: 2 }, { note: "D5", beats: 2 }, { note: "G4", beats: 2 }, { note: "B4", beats: 1 }, { note: "A4", beats: 1 }, { note: "G4", beats: 4 },
+            { note: "C5", beats: 2 }, { note: "B4", beats: 1 }, { note: "A4", beats: 1 }, { note: "G4", beats: 2 }, { note: "E4", beats: 2 },
+            { note: "D4", beats: 2 }, { note: "G4", beats: 2 }, { note: "C4", beats: 4 }
+        ];
+
+        const SYNTH_TEMPO = 110; 
+        const BEAT_DURATION = 60 / SYNTH_TEMPO;
+
+        // ============================================================================
+        // 4. 著色器定義 (Vertex Shader & Fragment Shader)
+        // ============================================================================
+        const vertexShader = `
+            uniform float uTime;
+            uniform float uWindSpeed;
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewPosition;
+
+            void main() {
+                vUv = uv;
+                vec3 pos = position;
+
+                // 物理機制：國旗左側 (uv.x = 0) 固定於旗桿，右側 (uv.x = 1) 隨風自由飄動
+                float pinForce = uv.x; 
+
+                // 生成主波浪 (低頻大波幅)
+                float wave1 = sin(uv.x * 4.5 - uTime * uWindSpeed * 0.8) * 0.35;
+                
+                // 生成副波浪 (高頻小碎波，增加擬真感)
+                float wave2 = cos(uv.y * 3.0 + uv.x * 2.0 - uTime * uWindSpeed * 1.5) * 0.12;
+
+                // 疊加波浪並乘以 pinForce 確保固定邊不飄動
+                pos.z += (wave1 + wave2) * pinForce;
+
+                // 更新法向量，使光影隨波浪產生高光與陰影
+                vec3 perturbedNormal = normal;
+                perturbedNormal.x -= cos(uv.x * 4.5 - uTime * uWindSpeed * 0.8) * 0.35 * 4.5 * pinForce * 0.1;
+                perturbedNormal.z += 1.0;
+                
+                vNormal = normalize(normalMatrix * perturbedNormal);
+
+                vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+                vViewPosition = -mvPosition.xyz;
+                gl_Position = projectionMatrix * mvPosition;
+            }
+        `;
+
+        const fragmentShader = `
+            uniform sampler2D uTexture;
+            varying vec2 vUv;
+            varying vec3 vNormal;
+            varying vec3 vViewPosition;
+
+            void main() {
+                // 讀取國旗貼圖
+                vec4 texColor = texture2D(uTexture, vUv);
+
+                // 計算動態漫反射
+                vec3 lightDir = normalize(vec3(1.0, 1.0, 1.0));
+                vec3 normal = normalize(vNormal);
+
+                // 計算漫反射強度
+                float diffuse = max(dot(normal, lightDir), 0.0);
+                
+                // 計算環境背光 (使國旗在陰影側不會完全漆黑，模擬布料透光效果)
+                float backlight = max(dot(-normal, lightDir), 0.0) * 0.35;
+                
+                // 混合光照強度
+                float lightIntensity = 0.45 + (diffuse + backlight) * 0.65;
+
+                gl_FragColor = vec4(texColor.rgb * lightIntensity, texColor.a);
+            }
+        `;
+
+        // ============================================================================
+        // 5. 創建青天白日向量國徽貼圖
+        // ============================================================================
+        function createROCEmblemTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = "#000099";
+            ctx.beginPath();
+            ctx.arc(256, 256, 240, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = "#FFFFFF";
+            const points = 12;
+            const outerRadius = 190;
+            const innerRadius = 75;
+            ctx.beginPath();
+            for (let i = 0; i < points * 2; i++) {
+                const angle = (i * Math.PI) / points - Math.PI / 2;
+                const r = i % 2 === 0 ? outerRadius : innerRadius;
+                const x = 256 + Math.cos(angle) * r;
+                const y = 256 + Math.sin(angle) * r;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = "#000099";
+            ctx.beginPath();
+            ctx.arc(256, 256, 85, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = "#FFFFFF";
+            ctx.beginPath();
+            ctx.arc(256, 256, 72, 0, Math.PI * 2);
+            ctx.fill();
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.minFilter = THREE.LinearMipmapLinearFilter;
+            return tex;
+        }
+
+        // ============================================================================
+        // 6. 3D 角色模型創建：賴清德總統與中華民國憲兵衛哨 (增高與優化比例)
+        // ============================================================================
+        function createPresidentLaiModel() {
+            const laiGroup = new THREE.Group();
+            laiGroup.position.set(0, 2.1, 2.7); 
+
+            const suitMat = new THREE.MeshStandardMaterial({ color: 0x1b305a, roughness: 0.65 }); // 經典深藍色西裝
+            const shirtMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }); // 白襯衫
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xffdbac, roughness: 0.8 }); // 皮膚色
+            const tieMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.6 }); // 經典藍色系條紋領帶
+            const hairMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.95 }); // 黑色微捲秀髮
+            const badgeMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.5 }); // 左邊領口上的綠色徽章
+
+            // 1. 身體軀幹
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.4, 0.45), suitMat);
+            body.position.y = 0.7;
+            body.castShadow = true;
+            laiGroup.add(body);
+
+            // 2. 綠色小圓徽章
+            const greenPin = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 8), badgeMat);
+            greenPin.position.set(-0.18, 1.1, 0.23);
+            greenPin.rotation.x = Math.PI / 2;
+            laiGroup.add(greenPin);
+
+            // 襯衫領口
+            const shirtColCollar = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.35, 4), shirtMat);
+            shirtColCollar.position.set(0, 1.35, 0.21);
+            shirtColCollar.rotation.x = Math.PI;
+            laiGroup.add(shirtColCollar);
+
+            // 領帶
+            const tie = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.03), tieMat);
+            tie.position.set(0, 1.1, 0.23);
+            laiGroup.add(tie);
+
+            // 3. 雙腿
+            const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.3, 8), suitMat);
+            leftLeg.position.set(-0.18, -0.65, 0);
+            leftLeg.castShadow = true;
+            laiGroup.add(leftLeg);
+
+            const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.3, 8), suitMat);
+            rightLeg.position.set(0.18, -0.65, 0);
+            rightLeg.castShadow = true;
+            laiGroup.add(rightLeg);
+
+            // 4. 頭部與秀髮
+            presidentHead = new THREE.Group();
+            presidentHead.position.set(0, 1.6, 0);
+
+            const face = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 16), skinMat);
+            face.scale.set(1, 1.1, 1);
+            face.castShadow = true;
+            presidentHead.add(face);
+
+            const hairTop = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 16), hairMat);
+            hairTop.position.set(0, 0.08, -0.03);
+            hairTop.scale.set(1.02, 1.02, 1.02);
+            presidentHead.add(hairTop);
+
+            const leftBang = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.14, 0.15), hairMat);
+            leftBang.position.set(-0.08, 0.14, 0.16);
+            leftBang.rotation.z = 0.2;
+            presidentHead.add(leftBang);
+
+            const rightBang = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.14, 0.15), hairMat);
+            rightBang.position.set(0.08, 0.14, 0.16);
+            rightBang.rotation.z = -0.2;
+            presidentHead.add(rightBang);
+
+            laiGroup.add(presidentHead);
+
+            // 5. 左臂
+            presidentLeftArm = new THREE.Group();
+            presidentLeftArm.position.set(-0.4, 1.2, 0);
+            const leftUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.8, 8), suitMat);
+            leftUpper.position.y = -0.3;
+            leftUpper.rotation.z = 0.4;
+            presidentLeftArm.add(leftUpper);
+            laiGroup.add(presidentLeftArm);
+
+            // 6. 右臂 (演講手勢)
+            presidentRightArm = new THREE.Group();
+            presidentRightArm.position.set(0.4, 1.2, 0);
+            
+            const rightUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.6, 8), suitMat);
+            rightUpper.position.set(0.1, -0.2, 0.15);
+            rightUpper.rotation.x = -0.5;
+            rightUpper.rotation.z = -0.3;
+            presidentRightArm.add(rightUpper);
+
+            const rightForearm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.4, 8), suitMat);
+            rightForearm.position.set(0.18, -0.1, 0.35);
+            rightForearm.rotation.x = -1.2;
+            presidentRightArm.add(rightForearm);
+
+            const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), skinMat);
+            hand.position.set(0.18, -0.05, 0.55);
+            presidentRightArm.add(hand);
+
+            laiGroup.add(presidentRightArm);
+
+            buildingGroup.add(laiGroup);
+        }
+
+        function createMilitaryPolice(x, z, rotationY) {
+            const mp = new THREE.Group();
+            mp.position.set(x, 0.3, z);
+
+            const khakiShirtMat = new THREE.MeshStandardMaterial({ color: 0xdfc19c, roughness: 0.75 }); // 卡其沙黃襯衫
+            const trousersMat = new THREE.MeshStandardMaterial({ color: 0x4a5d23, roughness: 0.8 }); // 深橄欖綠褲子
+            const greenTieMat = new THREE.MeshStandardMaterial({ color: 0x3e4a24, roughness: 0.7 }); // 深綠色領帶
+            const bootMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.12, metalness: 0.4 }); // 高亮漆黑皮靴
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xffdbac, roughness: 0.8 }); 
+            const helmetMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.08, metalness: 0.9 }); // 亮白色耀眼憲兵鋼盔
+            const cordMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }); // 左肩純白肩穗飾條
+            const beltMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }); // 純白勤務腰帶
+            const buckleMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.95, roughness: 0.1 }); // 亮金腰帶扣
+            const whistleCordMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 }); // 黃色哨音掛繩
+            const rifleMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.6 }); // 黑色步槍
+
+            const leftBoot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.28), bootMat);
+            leftBoot.position.set(-0.18, 0.1, 0.04);
+            leftBoot.castShadow = true;
+            mp.add(leftBoot);
+
+            const rightBoot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.28), bootMat);
+            rightBoot.position.set(0.18, 0.1, 0.04);
+            rightBoot.castShadow = true;
+            mp.add(rightBoot);
+
+            const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.1, 8), trousersMat);
+            leftLeg.position.set(-0.18, 0.65, 0);
+            leftLeg.castShadow = true;
+            mp.add(leftLeg);
+
+            const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.1, 8), trousersMat);
+            rightLeg.position.set(0.18, 0.65, 0);
+            rightLeg.castShadow = true;
+            mp.add(rightLeg);
+
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.2, 0.4), khakiShirtMat);
+            torso.position.y = 1.7;
+            torso.castShadow = true;
+            mp.add(torso);
+
+            const mpTie = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.4, 0.03), greenTieMat);
+            mpTie.position.set(0, 2.0, 0.21);
+            mp.add(mpTie);
+
+            const whistleCord = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.04, 0.42), whistleCordMat);
+            whistleCord.position.set(0, 2.15, 0.01);
+            mp.add(whistleCord);
+
+            const cordTop = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 12), cordMat);
+            cordTop.position.set(0.34, 2.24, 0);
+            cordTop.rotation.z = 0.1;
+            mp.add(cordTop);
+
+            const cordLoop = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.3), cordMat);
+            cordLoop.position.set(0.36, 1.8, 0.05);
+            mp.add(cordLoop);
+
+            const belt = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.12, 0.44), beltMat);
+            belt.position.set(0, 1.25, 0);
+            mp.add(belt);
+
+            const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.46), buckleMat);
+            buckle.position.set(0, 1.25, 0.01);
+            mp.add(buckle);
+
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 16), skinMat);
+            head.position.y = 2.45;
+            head.castShadow = true;
+            mp.add(head);
+
+            const helmet = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.22, 16), helmetMat);
+            helmet.position.set(0, 2.56, 0);
+            mp.add(helmet);
+
+            const helmetTop = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 16), helmetMat);
+            helmetTop.position.set(0, 2.65, 0);
+            helmetTop.scale.set(1, 0.8, 1);
+            mp.add(helmetTop);
+
+            const gloveMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+
+            const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.9, 8), khakiShirtMat);
+            leftArm.position.set(-0.42, 1.7, 0);
+            leftArm.castShadow = true;
+            mp.add(leftArm);
+
+            const leftGlove = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), gloveMat);
+            leftGlove.position.set(-0.42, 1.2, 0);
+            mp.add(leftGlove);
+
+            const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.9, 8), khakiShirtMat);
+            rightArm.position.set(0.42, 1.7, 0);
+            rightArm.castShadow = true;
+            mp.add(rightArm);
+
+            const rightGlove = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), gloveMat);
+            rightGlove.position.set(0.42, 1.2, 0);
+            mp.add(rightGlove);
+
+            const rifle = new THREE.Group();
+            rifle.position.set(0.48, 1.7, 0.2);
+            
+            const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.4, 8), rifleMat);
+            barrel.castShadow = true;
+            rifle.add(barrel);
+
+            const bodyRifle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.5, 0.08), rifleMat);
+            bodyRifle.position.y = -0.3;
+            rifle.add(bodyRifle);
+
+            mp.add(rifle);
+            mp.rotation.y = rotationY;
+
+            scene.add(mp);
+        }
+
+        // ============================================================================
+        // 7. 創建大閱兵中式司令台
+        // ============================================================================
+        function createReviewStand() {
+            buildingGroup.position.set(0, 0, -12); 
+
+            // 修正錯誤：在此宣告全 ReviewStand 所共用的 textureLoader，避免 makePortrait 內部調用發生 ReferenceError 錯誤
+            const textureLoader = new THREE.TextureLoader();
+            textureLoader.setCrossOrigin('anonymous');
+
+            const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 }); // 灰色水泥
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.7 }); // 深褐紅木
+            const goldMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.15 }); // 質感金邊
+            const redMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.4 }); // 欄杆大紅色
+
+            const stageBase = new THREE.Mesh(
+                new THREE.BoxGeometry(16, 1.8, 8),
+                concreteMat
+            );
+            stageBase.position.y = 0.9;
+            stageBase.castShadow = true;
+            stageBase.receiveShadow = true;
+            buildingGroup.add(stageBase);
+
+            const frontOctagon = new THREE.Mesh(
+                new THREE.BoxGeometry(5, 1.4, 2.5),
+                concreteMat
+            );
+            frontOctagon.position.set(0, 0.7, 4.25);
+            frontOctagon.castShadow = true;
+            frontOctagon.receiveShadow = true;
+            buildingGroup.add(frontOctagon);
+
+            const emblemTex = createROCEmblemTexture();
+            const bigEmblem = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.5, 0.5, 0.05, 32),
+                new THREE.MeshStandardMaterial({ map: emblemTex, roughness: 0.5 })
+            );
+            bigEmblem.rotation.x = Math.PI / 2;
+            bigEmblem.position.set(0, 0.7, 5.55);
+            buildingGroup.add(bigEmblem);
+
+            const pillarHeight = 7.2;
+            const pillarXPositions = [-7.5, -3.5, 3.5, 7.5];
+            pillarXPositions.forEach(x => {
+                const pillar = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.6, pillarHeight, 0.6),
+                    concreteMat
+                );
+                pillar.position.set(x, 1.8 + pillarHeight / 2, 3.5);
+                pillar.castShadow = true;
+                pillar.receiveShadow = true;
+                buildingGroup.add(pillar);
+            });
+
+            const backWallFrame = new THREE.Mesh(
+                new THREE.BoxGeometry(16, 7.2, 0.6),
+                concreteMat
+            );
+            backWallFrame.position.set(0, 1.8 + 3.6, -3.7);
+            backWallFrame.receiveShadow = true;
+            buildingGroup.add(backWallFrame);
+
+            const woodBacking = new THREE.Mesh(
+                new THREE.BoxGeometry(14.5, 6.2, 0.1),
+                woodMat
+            );
+            woodBacking.position.set(0, 1.8 + 3.1, -3.3);
+            woodBacking.receiveShadow = true;
+            buildingGroup.add(woodBacking);
+
+            const roofSlab = new THREE.Mesh(
+                new THREE.BoxGeometry(17, 0.8, 9.5),
+                concreteMat
+            );
+            roofSlab.position.set(0, 1.8 + pillarHeight + 0.4, 0.25);
+            roofSlab.castShadow = true;
+            buildingGroup.add(roofSlab);
+
+            const beamCount = 9;
+            for (let i = 0; i < beamCount; i++) {
+                const xPos = -8 + (i * 2);
+                const beam = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.35, 0.6, 9.6),
+                    concreteMat
+                );
+                beam.position.set(xPos, 1.8 + pillarHeight + 0.1, 0.25);
+                beam.castShadow = true;
+                buildingGroup.add(beam);
+            }
+
+            const makePortrait = (url, fallbackColor, posX) => {
+                const portraitGroup = new THREE.Group();
+                portraitGroup.position.set(posX, 5.3, -3.15);
+
+                const baseFrameWidth = 2.2;
+                const baseFrameHeight = 2.9;
+                const frame = new THREE.Mesh(
+                    new THREE.BoxGeometry(baseFrameWidth, baseFrameHeight, 0.15),
+                    goldMat
+                );
+                frame.castShadow = true;
+                portraitGroup.add(frame);
+
+                const basePaintingWidth = 1.9;
+                const basePaintingHeight = 2.6;
+                const canvasMat = new THREE.MeshStandardMaterial({ 
+                    color: fallbackColor, 
+                    roughness: 0.8 
+                });
+
+                const painting = new THREE.Mesh(
+                    new THREE.PlaneGeometry(basePaintingWidth, basePaintingHeight),
+                    canvasMat
+                );
+                painting.position.z = 0.09;
+                portraitGroup.add(painting);
+
+                // 完美比例載入肖像
+                textureLoader.load(url, function(tex) {
+                    canvasMat.color.set(0xffffff);
+                    canvasMat.map = tex;
+                    canvasMat.needsUpdate = true;
+
+                    const imgW = tex.image ? tex.image.width : 1;
+                    const imgH = tex.image ? tex.image.height : 1;
+                    const imgAspect = imgW / imgH; 
+
+                    const correctWidth = basePaintingHeight * imgAspect;
+                    painting.scale.x = correctWidth / basePaintingWidth;
+                    frame.scale.x = (correctWidth + 0.3) / baseFrameWidth;
+                });
+
+                buildingGroup.add(portraitGroup);
+            };
+
+            makePortrait("https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRtgkLlmVXAueqTgbRLgqW4iNy6EZ-_qUlGGw&s", 0x8b5a2b, -2.2);
+            makePortrait("https://upload.wikimedia.org/wikipedia/commons/e/ea/%E8%94%A3%E4%B8%AD%E6%AD%A3%E8%82%96%E5%83%8F%28%E4%B8%8A%E8%89%B2%29.jpg", 0x8b5a2b, 2.2);
+
+            const podiumGroup = new THREE.Group();
+            podiumGroup.position.set(0, 1.8, 3.2);
+
+            const podiumBase = new THREE.Mesh(
+                new THREE.BoxGeometry(0.9, 1.3, 0.7),
+                woodMat
+            );
+            podiumBase.position.y = 0.65;
+            podiumBase.castShadow = true;
+            podiumGroup.add(podiumBase);
+
+            const podiumTop = new THREE.Mesh(
+                new THREE.BoxGeometry(0.95, 0.1, 0.75),
+                woodMat
+            );
+            podiumTop.position.set(0, 1.3, 0);
+            podiumTop.rotation.x = -0.15;
+            podiumGroup.add(podiumTop);
+
+            const smallEmblem = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.18, 0.18, 0.02, 16),
+                new THREE.MeshStandardMaterial({ map: emblemTex, roughness: 0.5 })
+            );
+            smallEmblem.rotation.x = Math.PI / 2;
+            smallEmblem.position.set(0, 0.75, 0.36);
+            podiumGroup.add(smallEmblem);
+
+            const micMat = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.8 });
+            for (let i = -1; i <= 1; i += 2) {
+                const micStick = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.01, 0.01, 0.3, 8),
+                    micMat
+                );
+                micStick.position.set(i * 0.15, 1.45, 0.1);
+                micStick.rotation.x = 0.5;
+                micStick.rotation.y = i * 0.2;
+                podiumGroup.add(micStick);
+            }
+            buildingGroup.add(podiumGroup);
+
+            const makeStairs = (startX, startZ) => {
+                const stairsGroup = new THREE.Group();
+                const stepCount = 6;
+                const stepW = 2.4;
+                const stepH = 0.3;
+                const stepD = 0.4;
+
+                for (let i = 0; i < stepCount; i++) {
+                    const step = new THREE.Mesh(
+                        new THREE.BoxGeometry(stepW, stepH, stepD * (stepCount - i)),
+                        concreteMat
+                    );
+                    step.position.set(0, (i * stepH) + stepH / 2, -(i * stepD) / 2);
+                    step.castShadow = true;
+                    step.receiveShadow = true;
+                    stairsGroup.add(step);
+                }
+
+                const railPostL = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.2, 8), redMat);
+                railPostL.position.set(-stepW/2 + 0.1, 1.4, -0.2);
+                railPostL.castShadow = true;
+                stairsGroup.add(railPostL);
+
+                const railPostR = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.2, 8), redMat);
+                railPostR.position.set(stepW/2 - 0.1, 1.4, -0.2);
+                railPostR.castShadow = true;
+                stairsGroup.add(railPostR);
+
+                const handrail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 3.2), redMat);
+                handrail.position.set(0, 1.8, -1.0);
+                handrail.rotation.x = -0.6;
+                stairsGroup.add(handrail);
+
+                stairsGroup.position.set(startX, 0, startZ);
+                buildingGroup.add(stairsGroup);
+            };
+
+            makeStairs(-6.5, 4.3);
+            makeStairs(6.5, 4.3);
+
+            const twFlagTexture = textureLoader.load("https://flagcdn.com/w640/tw.png");
+            const twFlagMat = new THREE.MeshStandardMaterial({
+                map: twFlagTexture,
+                side: THREE.DoubleSide,
+                roughness: 0.6
+            });
+            const hangingFlag = new THREE.Mesh(
+                new THREE.PlaneGeometry(3.6, 2.4),
+                twFlagMat
+            );
+            hangingFlag.position.set(0, 7.5, 2.2); 
+            buildingGroup.add(hangingFlag);
+
+            scene.add(buildingGroup);
+
+            createPresidentLaiModel();
+        }
+
+        // ============================================================================
+        // 8. 創建地面、大理石底座與環境
+        // ============================================================================
+        function createEnvironment() {
+            const groundGeo = new THREE.PlaneGeometry(100, 100, 1, 1);
+            const groundMat = new THREE.MeshStandardMaterial({ 
+                color: 0x64748b, 
+                roughness: 0.95, 
+                metalness: 0.05 
+            });
+            ground = new THREE.Mesh(groundGeo, groundMat);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            const pedestalGroup = new THREE.Group();
+            const layers = [
+                { r: 4.5, h: 0.3, y: 0.15 },
+                { r: 3.5, h: 0.3, y: 0.45 },
+                { r: 2.5, h: 0.4, y: 0.8 }
+            ];
+
+            const stoneMat = new THREE.MeshStandardMaterial({
+                color: 0xe2e8f0, 
+                roughness: 0.4,
+                metalness: 0.1
+            });
+
+            layers.forEach(layer => {
+                const geo = new THREE.CylinderGeometry(layer.r, layer.r, layer.h, 32);
+                const mesh = new THREE.Mesh(geo, stoneMat);
+                mesh.position.y = layer.y;
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                pedestalGroup.add(mesh);
+            });
+            scene.add(pedestalGroup);
+
+            createReviewStand();
+            createTrees();
+
+            createMilitaryPolice(-3.8, 1.8, Math.PI / 6); 
+            createMilitaryPolice(3.8, 1.8, -Math.PI / 6);  
+        }
+
+        function createTrees() {
+            const treePositions = [
+                { x: -14, z: -10 }, { x: -16, z: -5 }, { x: -12, z: -15 },
+                { x: 14, z: -10 }, { x: 16, z: -5 }, { x: 12, z: -15 }
+            ];
+
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 });
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x2e8b57, roughness: 0.8 });
+
+            treePositions.forEach(pos => {
+                const tree = new THREE.Group();
+                tree.position.set(pos.x, 0, pos.z);
+
+                const trunkGeo = new THREE.CylinderGeometry(0.2, 0.3, 2, 8);
+                const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+                trunk.position.y = 1;
+                trunk.castShadow = true;
+                tree.add(trunk);
+
+                const leafHeights = [2.2, 3.2, 4.0];
+                const leafRadii = [1.2, 0.9, 0.6];
+                leafHeights.forEach((y, idx) => {
+                    const leafGeo = new THREE.ConeGeometry(leafRadii[idx], 1.5, 6);
+                    const leaf = new THREE.Mesh(leafGeo, leafMat);
+                    leaf.position.y = y;
+                    leaf.castShadow = true;
+                    tree.add(leaf);
+                });
+
+                scene.add(tree);
+            });
+        }
+
+        // ============================================================================
+        // 9. 創建金屬主旗桿與 3D 國旗 (對焦正中央 0, 0, 0)
+        // ============================================================================
+        function createFlagpole() {
+            flagpole = new THREE.Group();
+            flagpole.position.set(0, 0, 0); 
+
+            const poleHeight = 14.5;
+            const poleGeo = new THREE.CylinderGeometry(0.12, 0.22, poleHeight, 16);
+            const poleMat = new THREE.MeshStandardMaterial({
+                color: 0x94a3b8, 
+                metalness: 0.9,
+                roughness: 0.15
+            });
+            const poleBody = new THREE.Mesh(poleGeo, poleMat);
+            poleBody.position.y = poleHeight / 2 + 0.5; 
+            poleBody.castShadow = true;
+            flagpole.add(poleBody);
+
+            const ballGeo = new THREE.SphereGeometry(0.25, 16, 16);
+            const ballMat = new THREE.MeshStandardMaterial({
+                color: 0xfacc15, 
+                metalness: 0.95,
+                roughness: 0.1
+            });
+            const ball = new THREE.Mesh(ballGeo, ballMat);
+            ball.position.y = poleHeight + 0.5;
+            ball.castShadow = true;
+            flagpole.add(ball);
+
+            scene.add(flagpole);
+        }
+
+        function createFlag() {
+            const flagWidth = 3.6;
+            const flagHeight = 2.4;
+            
+            const flagGeo = new THREE.PlaneGeometry(flagWidth, flagHeight, 40, 40);
+            flagGeo.translate(flagWidth / 2, 0, 0); 
+
+            const textureLoader = new THREE.TextureLoader();
+            const initialTexture = textureLoader.load(countryFlags[0].url, function(texture) {
+                texture.wrapS = THREE.ClampToEdgeWrapping;
+                texture.wrapT = THREE.ClampToEdgeWrapping;
+                texture.minFilter = THREE.LinearFilter;
+            }, undefined, function(err) {
+                console.warn("國旗首選源失效，切換備份貼圖...");
+                textureLoader.load(countryFlags[0].fallback, function(fallbackTex) {
+                    flagMaterial.uniforms.uTexture.value = fallbackTex;
+                });
+            });
+
+            flagMaterial = new THREE.ShaderMaterial({
+                vertexShader: vertexShader,
+                fragmentShader: fragmentShader,
+                uniforms: {
+                    uTime: { value: 0.0 },
+                    uWindSpeed: { value: windSpeed },
+                    uTexture: { value: initialTexture }
+                },
+                side: THREE.DoubleSide, 
+                shadowSide: THREE.DoubleSide
+            });
+
+            flagMesh = new THREE.Mesh(flagGeo, flagMaterial);
+            flagMesh.position.set(0.15, currentFlagY, 0);
+            flagMesh.castShadow = true;
+
+            scene.add(flagMesh);
+        }
+
+        // ============================================================================
+        // 10. 全新智慧雙音軌控制與 100% 成功播放 Web Audio 現場樂譜演奏引擎
+        // ============================================================================
+        function stopAllAudio() {
+            if (audioEl) {
+                audioEl.pause();
+                audioEl.currentTime = 0;
+            }
+            if (audioCtx) {
+                try {
+                    audioCtx.close().then(() => {
+                        audioCtx = null;
+                    });
+                } catch(e) {
+                    audioCtx = null;
+                }
+            }
+        }
+
+        // 修正：獲取目前選定國家的音軌設定（動態支援 254 國原聲國歌）
+        function getMusicConfig() {
+            const mode = document.querySelector('input[name="audio-mode"]:checked').value; // 'cloud' 或 'synth'
+            
+            const countrySelect = document.getElementById("country-select");
+            const selectedCountry = countrySelect ? countrySelect.value : "";
+            
+            const isTaiwan = selectedCountry.includes("Taiwan") || selectedCountry.includes("台灣");
+            
+            const country = countryFlags.find(c => c.name === selectedCountry);
+            const code = country ? country.code : 'tw';
+            
+            return { 
+                song: isTaiwan ? 'banner' : 'national', 
+                code: code,
+                mode: mode 
+            };
+        }
+
+        function onMusicConfigChange() {
+            if (isHoisting || isLowering) {
+                resetFlag();
+            }
+        }
+
+        function playSynthAnthem(song) {
+            stopAllAudio();
+
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            const audioStatus = document.getElementById("audio-status");
+            const songName = song === 'banner' ? '中華民國國旗歌' : '中華民國國歌';
+            audioStatus.innerHTML = `<span class="text-emerald-400 animate-pulse"><i class="fa-solid fa-guitar mr-1"></i>🎹 內建虛擬合成演奏中 (${songName})...</span>`;
+
+            let startTime = audioCtx.currentTime + 0.2;
+            const melody = song === 'banner' ? FLAG_ANTHEM_MELODY : ROC_NATIONAL_ANTHEM_MELODY;
+
+            melody.forEach(item => {
+                const freq = NOTE_FREQS[item.note];
+                const duration = item.beats * BEAT_DURATION;
+                
+                if (freq) {
+                    scheduleTone(freq, startTime, duration - 0.04);
+                }
+                startTime += duration;
+            });
+        }
+
+        function scheduleTone(freq, time, duration) {
+            if (!audioCtx) return;
+
+            const osc1 = audioCtx.createOscillator();
+            const osc2 = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            const filter = audioCtx.createBiquadFilter();
+
+            osc1.type = 'sawtooth';
+            osc1.frequency.setValueAtTime(freq, time);
+
+            osc2.type = 'triangle';
+            osc2.frequency.setValueAtTime(freq * 1.003, time);
+
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(1400, time);
+            filter.frequency.exponentialRampToValueAtTime(700, time + duration);
+
+            gainNode.gain.setValueAtTime(0, time);
+            gainNode.gain.linearRampToValueAtTime(0.12, time + 0.05);
+            gainNode.gain.setValueAtTime(0.12, time + duration - 0.05);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, time + duration);
+
+            osc1.connect(filter);
+            osc2.connect(filter);
+            filter.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            osc1.start(time);
+            osc2.start(time);
+
+            osc1.stop(time + duration);
+            osc2.stop(time + duration);
+        }
+
+        function playCloudAudio(url, song) {
+            stopAllAudio();
+            
+            audioEl.src = url;
+            audioEl.load();
+
+            const audioStatus = document.getElementById("audio-status");
+            const simNotice = document.getElementById("simulation-notice");
+            
+            let songName = "國歌";
+            if (song === 'banner') {
+                songName = "中華民國國旗歌";
+            } else if (song === 'national') {
+                songName = "中華民國國歌";
+            } else {
+                const country = countryFlags.find(c => c.code === song);
+                if (country) {
+                    songName = `${country.name.split(' (')[0]} 國歌`;
+                }
+            }
+
+            audioEl.play()
+                .then(() => {
+                    audioStatus.innerHTML = `<span class="text-indigo-400 animate-pulse"><i class="fa-solid fa-volume-high mr-1"></i>🎵 雲端原聲播送中 (${songName})...</span>`;
+                    simNotice.classList.add("hidden");
+                })
+                .catch(err => {
+                    console.warn("原聲播放受政策阻擋，自動無縫切換至 100% 成功之內建合成電子樂...", err);
+                    simNotice.classList.remove("hidden");
+                    playSynthAnthem(song === 'banner' ? 'banner' : 'national');
+                });
+        }
+
+        // ============================================================================
+        // 11. 升降旗、UI 介面與其餘大典邏輯
+        // ============================================================================
+        function startHoisting() {
+            if (isHoisting) return;
+            isLowering = false;
+            isHoisting = true;
+            targetFlagY = FLAG_MAX_Y;
+            backupTimerElapsed = 0;
+
+            const config = getMusicConfig();
+
+            if (config.mode === 'synth') {
+                playSynthAnthem(config.song);
+            } else {
+                // 修正：台灣以外的國家，升旗時改為載入對應國歌資源
+                const cloudUrl = config.song === 'banner' 
+                    ? AUDIO_URLS.banner_cloud 
+                    : `https://nationalanthems.info/${config.code}.mp3`;
+                playCloudAudio(cloudUrl, config.song === 'banner' ? 'banner' : config.code);
+            }
+        }
+
+        function startLowering() {
+            if (isLowering) return;
+            isHoisting = false;
+            isLowering = true;
+            targetFlagY = FLAG_MIN_Y;
+            backupTimerElapsed = 0;
+
+            playCloudAudio(AUDIO_URLS.lower_cloud, 'lower');
+        }
+
+        let isPanelCollapsed = false;
+        function togglePanel() {
+            const panel = document.getElementById("control-panel");
+            const btnIcon = document.querySelector("#toggle-panel-btn i");
+            isPanelCollapsed = !isPanelCollapsed;
+
+            if (isPanelCollapsed) {
+                panel.classList.add("-translate-x-[calc(100%+24px)]");
+                btnIcon.className = "fa-solid fa-chevron-right";
+            } else {
+                panel.classList.remove("-translate-x-[calc(100%+24px)]");
+                btnIcon.className = "fa-solid fa-chevron-left";
+            }
+        }
+
+        function updateWindSpeed(val) {
+            windSpeed = parseFloat(val);
+            document.getElementById("wind-speed-val").innerText = windSpeed.toFixed(1);
+            if (flagMaterial) {
+                flagMaterial.uniforms.uWindSpeed.value = windSpeed;
+            }
+        }
+
+        function updateUI() {
+            const totalDistance = FLAG_MAX_Y - FLAG_MIN_Y;
+            const currentProgress = currentFlagY - FLAG_MIN_Y;
+            const ratio = Math.max(0, Math.min(1, currentProgress / totalDistance));
+            const percentage = Math.round(ratio * 100);
+
+            document.getElementById("hoist-percentage").innerText = percentage + "%";
+            document.getElementById("hoist-bar").style.width = percentage + "%";
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById("canvas-container");
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        function changeTimeOfDay(time) {
+            document.querySelectorAll(".time-btn").forEach(btn => {
+                btn.classList.remove("bg-blue-600", "bg-amber-600", "bg-indigo-900");
+                btn.classList.add("bg-slate-800");
+            });
+
+            const activeBtn = event.target;
+            activeBtn.classList.remove("bg-slate-800");
+
+            if (time === "day") {
+                activeBtn.classList.add("bg-blue-600");
+                scene.background.set(0xdbeafe);
+                scene.fog.color.set(0xdbeafe);
+                scene.fog.density = 0.015;
+                dirLight.color.set(0xfff8e7);
+                dirLight.intensity = 1.2;
+                ambientLight.color.set(0xffffff);
+                ambientLight.intensity = 0.5;
+                hemiLight.intensity = 0.4;
+            } 
+            else if (time === "sunset") {
+                activeBtn.classList.add("bg-amber-600");
+                scene.background.set(0xfdba74);
+                scene.fog.color.set(0xfdba74);
+                scene.fog.density = 0.02;
+                dirLight.color.set(0xf97316);
+                dirLight.intensity = 1.4;
+                ambientLight.color.set(0x7c2d12);
+                ambientLight.intensity = 0.4;
+                hemiLight.intensity = 0.25;
+            } 
+            else if (time === "night") {
+                activeBtn.classList.add("bg-indigo-900");
+                scene.background.set(0x0f172a);
+                scene.fog.color.set(0x0f172a);
+                scene.fog.density = 0.025;
+                dirLight.color.set(0x93c5fd);
+                dirLight.intensity = 0.3;
+                ambientLight.color.set(0x1e1b4b);
+                ambientLight.intensity = 0.2;
+                hemiLight.intensity = 0.1;
+            }
+        }
+
+        // ============================================================================
+        // 12. 3D 初始化與動作動畫循環 (含有演講手臂擺動)
+        // ============================================================================
+        function init3D() {
+            const container = document.getElementById("canvas-container");
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xdbeafe);
+            scene.fog = new THREE.FogExp2(0xdbeafe, 0.015);
+
+            camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
+            camera.position.set(0, 5, 14); 
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.0;
+            container.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.maxPolarAngle = Math.PI / 2 - 0.05; 
+            controls.minDistance = 3;
+            controls.maxDistance = 50;
+            controls.target.set(0, 4.5, 0); 
+
+            ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+
+            hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.4);
+            hemiLight.position.set(0, 50, 0);
+            scene.add(hemiLight);
+
+            dirLight = new THREE.DirectionalLight(0xfff8e7, 1.2);
+            dirLight.position.set(15, 30, 15);
+            dirLight.castShadow = true;
+            dirLight.shadow.camera.top = 20;
+            dirLight.shadow.camera.bottom = -10;
+            dirLight.shadow.camera.left = -15;
+            dirLight.shadow.camera.right = 15;
+            dirLight.shadow.camera.near = 0.1;
+            dirLight.shadow.camera.far = 100;
+            dirLight.shadow.mapSize.width = 2048;
+            dirLight.shadow.mapSize.height = 2048;
+            scene.add(dirLight);
+
+            createEnvironment();
+            createFlagpole();
+            createFlag();
+
+            window.addEventListener("resize", onWindowResize);
+
+            setTimeout(() => {
+                const overlay = document.getElementById("loading-overlay");
+                overlay.style.opacity = "0";
+                setTimeout(() => overlay.remove(), 500);
+            }, 1200);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+            const time = clock.getElapsedTime();
+
+            if (flagMaterial) {
+                flagMaterial.uniforms.uTime.value = time;
+            }
+
+            if (presidentRightArm && presidentHead) {
+                presidentRightArm.rotation.x = -0.5 + Math.sin(time * 3.2) * 0.22;
+                presidentRightArm.rotation.z = -0.3 + Math.cos(time * 2.0) * 0.08;
+                presidentHead.rotation.y = Math.sin(time * 1.5) * 0.1;
+            }
+
+            // 修正：重新設計了穩健的時間與音訊同步推進機制
+            // 防止音樂播完暫停時狀態切換导致進度歸零、國旗瞬間降下等同步 bug
+            if (isHoisting) {
+                let progressRatio = 0;
+                const config = getMusicConfig();
+
+                if (config.mode === 'cloud' && audioEl && audioEl.duration && !isNaN(audioEl.duration) && audioEl.duration > 0) {
+                    progressRatio = audioEl.currentTime / audioEl.duration;
+                    if (audioEl.ended || progressRatio >= 0.99) {
+                        progressRatio = 1.0;
+                        isHoisting = false;
+                        document.getElementById("audio-status").innerHTML = `<span class="text-emerald-400"><i class="fa-solid fa-circle-check mr-1"></i> 升旗儀式圓滿禮成</span>`;
+                    }
+                } else {
+                    const playDuration = config.song === 'banner' ? 48 : 32;
+                    backupTimerElapsed += delta;
+                    progressRatio = Math.min(1.0, backupTimerElapsed / playDuration);
+                    if (progressRatio >= 1.0) {
+                        isHoisting = false;
+                        document.getElementById("audio-status").innerHTML = `<span class="text-emerald-400"><i class="fa-solid fa-circle-check mr-1"></i> 升旗儀式圓滿禮成</span>`;
+                    }
+                }
+
+                currentFlagY = FLAG_MIN_Y + (FLAG_MAX_Y - FLAG_MIN_Y) * progressRatio;
+                if (flagMesh) {
+                    flagMesh.position.y = currentFlagY;
+                }
+                updateUI();
+            }
+
+            if (isLowering) {
+                let progressRatio = 0;
+                const config = getMusicConfig();
+
+                if (config.mode === 'cloud' && audioEl && audioEl.duration && !isNaN(audioEl.duration) && audioEl.duration > 0) {
+                    progressRatio = audioEl.currentTime / audioEl.duration;
+                    if (audioEl.ended || progressRatio >= 0.99) {
+                        progressRatio = 1.0;
+                        isLowering = false;
+                        document.getElementById("audio-status").innerHTML = `<span class="text-amber-400"><i class="fa-solid fa-circle-check mr-1"></i> 降旗典禮完成</span>`;
+                    }
+                } else {
+                    const playDuration = 15;
+                    backupTimerElapsed += delta;
+                    progressRatio = Math.min(1.0, backupTimerElapsed / playDuration);
+                    if (progressRatio >= 1.0) {
+                        isLowering = false;
+                        document.getElementById("audio-status").innerHTML = `<span class="text-amber-400"><i class="fa-solid fa-circle-check mr-1"></i> 降旗典禮完成</span>`;
+                    }
+                }
+
+                currentFlagY = FLAG_MAX_Y - (FLAG_MAX_Y - FLAG_MIN_Y) * progressRatio;
+                if (flagMesh) {
+                    flagMesh.position.y = currentFlagY;
+                }
+                updateUI();
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function() {
+            const selectEl = document.getElementById("country-select");
+            countryFlags.forEach(country => {
+                const opt = document.createElement("option");
+                opt.value = country.name;
+                opt.innerText = country.name;
+                selectEl.appendChild(opt);
+            });
+
+            document.getElementById("total-flags-count").innerText = countryFlags.length;
+
+            init3D();
+            animate();
+        };
+
+    </script>
+</body>
+</html>
